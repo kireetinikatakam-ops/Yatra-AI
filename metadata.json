@@ -1,0 +1,6 @@
+{
+  "name": "Yatra AI",
+  "description": "AI-powered Smart Travel Guide for Personalized and Context-Aware Tourism with adaptive dynamic itineraries.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
