@@ -2,21 +2,16 @@ import React, { useState } from 'react';
 import {
   Shuffle,
   Zap,
-  CloudRain,
-  Car,
-  AlertTriangle,
-  Users,
-  Clock,
-  CheckCircle2,
-  ArrowRight,
   ShieldCheck,
   Sparkles,
   RefreshCw,
-  TrendingUp,
   RotateCcw,
-  Check
+  Check,
+  CheckCircle2,
+  MapPin
 } from 'lucide-react';
 import { Destination, Itinerary, LiveEnvironmentalContext } from '../types';
+import { PlaceImage } from './PlaceImage';
 
 interface AdaptViewProps {
   destination: Destination;
@@ -50,6 +45,7 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
   const [selectedDisruptionType, setSelectedDisruptionType] = useState<
     'weather_rain' | 'traffic_jam' | 'attraction_closed' | 'crowd_surge' | 'running_late'
   >('weather_rain');
+  const [customNote, setCustomNote] = useState('');
 
   const disruptions = [
     {
@@ -57,45 +53,45 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
       icon: '🌧️',
       title: 'Sudden Heavy Rainstorm (85% Precipitation)',
       description:
-        'Unexpected monsoon downpour at 02:00 PM. Fort ramparts and outdoor courtyards become slippery and uncomfortable.',
+        `Unexpected downpour in ${destination.name}. Outdoor terraces and courtyards become slippery and uncomfortable.`,
       suggestedAdjustment:
-        'Swap outdoor walks for covered heritage havelis, royal textile archives, and heated indoor culinary salons.',
+        'Swap outdoor walks for covered heritage galleries, museums, and indoor culinary spots.',
     },
     {
       type: 'traffic_jam' as const,
       icon: '🚗',
       title: 'Severe Arterial Traffic Gridlock (+45 mins delay)',
       description:
-        'Major road accident or religious procession blocking central avenue connecting monuments.',
+        `Major corridor congestion near ${destination.name} city center slowing road transfers.`,
       suggestedAdjustment:
-        'Reroute route via rapid underground rail / metro lines and re-sequence stops to avoid congested corridors.',
+        'Reroute via rapid rail/walkable clusters and re-sequence nearby stops to avoid congested roads.',
     },
     {
       type: 'attraction_closed' as const,
       icon: '⚠️',
-      title: 'Monument Closed for State VIP Reception',
+      title: 'Monument Closed for Maintenance / VIP Event',
       description:
-        'Key destination temporarily shut down for official state delegate banquet and security protocols.',
+        `Key landmark in ${destination.name} temporarily closed to general visitors today.`,
       suggestedAdjustment:
-        'Instantly substitute with a nearby premier cultural gallery or astronomical observatory with zero downtime.',
+        'Substitute immediately with a premier nearby indoor or cultural landmark with zero downtime.',
     },
     {
       type: 'crowd_surge' as const,
       icon: '👥',
-      title: '90-Minute Unplanned Queue Surge at Ticket Turnstile',
+      title: '90-Minute Unplanned Queue Surge at Ticket Gate',
       description:
-        'Tourist tour buses all arrived simultaneously; standard ticket counter wait exceeds 80 minutes.',
+        'Multiple tour groups arrived simultaneously; standard ticket line wait exceeds 80 minutes.',
       suggestedAdjustment:
-        'Issue priority QR digital fast-track bypass vouchers or shift visit to tranquil late afternoon twilight.',
+        'Re-order outdoor photo walks and shift peak monument entry to quieter twilight window.',
     },
     {
       type: 'running_late' as const,
       icon: '⏳',
-      title: 'Tourist Running 60 Minutes Behind Schedule',
+      title: 'Running 60 Minutes Behind Schedule',
       description:
-        'Extended lunch with local chef or spent extra hour exploring souvenir jewelry bazaar.',
+        'Extended meal break or extra exploration time spent at local artisan markets.',
       suggestedAdjustment:
-        'Dynamically re-calculate remaining stops and buffer times without ruining the relaxed travel vibe.',
+        'Dynamically compress remaining stops and buffer times without losing highlight experiences.',
     },
   ];
 
@@ -110,13 +106,13 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
       <div className="bg-gradient-to-r from-amber-950 via-slate-900 to-slate-900 text-white rounded-2xl p-6 sm:p-8 border border-amber-900/60 shadow-lg">
         <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider mb-2">
           <Zap className="w-4 h-4" />
-          <span>Real-Time Adaptation Engine (Core USP)</span>
+          <span>Real-Time Adaptation Engine</span>
         </div>
         <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight font-heading">
-          Dynamic Itinerary Adaptation & Disruption Recovery
+          Dynamic {destination.name} Itinerary Adaptation
         </h2>
         <p className="text-sm text-slate-300 max-w-3xl mt-2 leading-relaxed">
-          Standard travel apps break the moment rain pours, traffic backs up, or an attraction closes unexpectedly. <b>Yatra AI continuously monitors real-world conditions</b> and re-optimizes your schedule in real-time so your vacation stays flawless.
+          Standard travel apps break when rain pours, traffic backs up, or an attraction closes unexpectedly. <b>Yatra AI</b> re-optimizes your {destination.name} schedule around verified real places in seconds.
         </p>
       </div>
 
@@ -126,14 +122,15 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
           <div>
             <h3 className="text-base font-bold text-slate-900 font-heading flex items-center gap-2">
               <Shuffle className="w-4 h-4 text-amber-600" />
-              <span>Simulate Real-World Travel Disruptions</span>
+              <span>Select or Describe Real-World Travel Disruption</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Select an unexpected condition below to test Yatra AI's automatic re-optimization engine.
+              Choose an unexpected condition below (and optionally add custom details) to adapt your route.
             </p>
           </div>
           {hasAdaptation && (
             <button
+              type="button"
               onClick={onResetOriginalItinerary}
               className="text-xs text-slate-500 hover:text-slate-800 font-semibold flex items-center gap-1.5 cursor-pointer underline"
             >
@@ -148,6 +145,7 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
           {disruptions.map((d) => (
             <button
               key={d.type}
+              type="button"
               onClick={() => setSelectedDisruptionType(d.type)}
               className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                 selectedDisruptionType === d.type
@@ -163,10 +161,24 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
                 </p>
               </div>
               <div className="mt-3 text-[10px] font-bold text-amber-800 uppercase tracking-wider">
-                Select Disruption
+                {selectedDisruptionType === d.type ? 'Selected Scenario' : 'Select Disruption'}
               </div>
             </button>
           ))}
+        </div>
+
+        {/* Optional Custom Context Input */}
+        <div>
+          <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+            Custom Situation Note (Optional)
+          </label>
+          <input
+            type="text"
+            value={customNote}
+            onChange={(e) => setCustomNote(e.target.value)}
+            placeholder={`e.g. Heavy rain near ${destination.attractions?.[0]?.name || destination.name}, traveling with elderly parents...`}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+          />
         </div>
 
         {/* Selected Disruption Action Panel */}
@@ -177,18 +189,21 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
               <span className="font-extrabold underline">{activeDisruptionConfig.title}</span>
             </div>
             <p className="text-xs text-amber-800 leading-relaxed">
-              {activeDisruptionConfig.suggestedAdjustment}
+              {customNote.trim() ? `${activeDisruptionConfig.suggestedAdjustment} Note: ${customNote.trim()}` : activeDisruptionConfig.suggestedAdjustment}
             </p>
           </div>
 
           <button
+            type="button"
             disabled={isAdapting}
             onClick={() =>
               onAdaptItinerary({
                 id: `disruption-${Date.now()}`,
                 type: activeDisruptionConfig.type,
                 title: activeDisruptionConfig.title,
-                description: activeDisruptionConfig.description,
+                description: customNote.trim()
+                  ? `${activeDisruptionConfig.description} User note: ${customNote.trim()}`
+                  : activeDisruptionConfig.description,
                 suggestedAdjustment: activeDisruptionConfig.suggestedAdjustment,
               })
             }
@@ -252,12 +267,22 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
                 </div>
               </div>
 
-              <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex flex-col justify-center">
+              <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex flex-col justify-center gap-1.5">
                 <button
-                  onClick={() => onNavigateToTab('navigate')}
-                  className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-xs cursor-pointer text-center"
+                  type="button"
+                  onClick={onApplyAdaptedItinerary}
+                  className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-xs cursor-pointer flex items-center justify-center gap-1"
                 >
-                  View on Live Map →
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Confirm & Navigate</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateToTab('navigate')}
+                  className="w-full py-1 rounded-md bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-semibold cursor-pointer flex items-center justify-center gap-1"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span>View Map</span>
                 </button>
               </div>
             </div>
@@ -291,15 +316,25 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
                 </span>
               </div>
 
-              <div className="space-y-3 opacity-75">
+              <div className="space-y-3 opacity-85">
                 {(originalItinerary?.days[0]?.stops || []).map((stop, idx) => (
-                  <div key={stop.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-800">{idx + 1}. {stop.name}</span>
-                      <span className="text-slate-500 font-medium">{stop.arrivalTime}</span>
+                  <div key={stop.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex gap-3 items-center">
+                    <div className="w-16 h-14 rounded-lg overflow-hidden shrink-0 bg-slate-200">
+                      <PlaceImage
+                        placeName={stop.name}
+                        cityName={destination.name}
+                        preferredUrl={stop.image}
+                        coordinates={stop.coordinates}
+                      />
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      {stop.category} • {stop.indoorOutdoor} • ~{stop.queueEstimateMinutes}m queue
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-bold text-slate-800 truncate">{idx + 1}. {stop.name}</span>
+                        <span className="text-slate-500 font-medium shrink-0">{stop.arrivalTime}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {stop.category} • {stop.indoorOutdoor} • ~{stop.queueEstimateMinutes}m queue
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -328,32 +363,42 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
                   return (
                     <div
                       key={stop.id}
-                      className={`p-3.5 rounded-xl border transition-all ${
+                      className={`p-3.5 rounded-xl border transition-all flex gap-3 items-start ${
                         isAdapted
                           ? 'bg-amber-50/90 border-amber-300 ring-1 ring-amber-300 shadow-xs'
                           : 'bg-emerald-50/40 border-emerald-200'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-slate-900">{idx + 1}. {stop.name}</span>
-                          {isAdapted && (
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500 text-white font-bold uppercase">
-                              Swapped
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-slate-700 font-bold">{stop.arrivalTime}</span>
+                      <div className="w-16 h-16 rounded-lg overflow-hidden shrink-0 bg-slate-200">
+                        <PlaceImage
+                          placeName={stop.name}
+                          cityName={destination.name}
+                          preferredUrl={stop.image}
+                          coordinates={stop.coordinates}
+                        />
                       </div>
-
-                      {isAdapted && stop.replacementReason && (
-                        <div className="text-[11px] text-amber-900 font-semibold mt-1">
-                          ↳ {stop.replacementReason}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-slate-900 truncate">{idx + 1}. {stop.name}</span>
+                            {isAdapted && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500 text-white font-bold uppercase shrink-0">
+                                Swapped
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-slate-700 font-bold shrink-0">{stop.arrivalTime}</span>
                         </div>
-                      )}
 
-                      <div className="text-[11px] text-slate-600 mt-1">
-                        {stop.whyRecommended}
+                        {isAdapted && stop.replacementReason && (
+                          <div className="text-[11px] text-amber-900 font-semibold mt-1">
+                            ↳ {stop.replacementReason}
+                          </div>
+                        )}
+
+                        <div className="text-[11px] text-slate-600 mt-1 line-clamp-2">
+                          {stop.whyRecommended}
+                        </div>
                       </div>
                     </div>
                   );
@@ -368,7 +413,7 @@ export const AdaptView: React.FC<AdaptViewProps> = ({
             <Shuffle className="w-8 h-8" />
           </div>
           <h3 className="text-lg font-bold text-slate-900 font-heading">
-            Try the Disruption Simulator Above
+            Try the Disruption Simulator Above ({liveContext.weather.condition} • {liveContext.traffic.level})
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
             Select an event like sudden rain or traffic gridlock, then click <b>Adapt Itinerary in Real-Time</b> to watch Yatra AI automatically recalibrate stops, indoor alternatives, and transit routes.

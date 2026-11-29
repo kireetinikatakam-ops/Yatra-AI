@@ -50,6 +50,7 @@ export const DEFAULT_ITINERARIES: Record<string, Itinerary> = {
             durationMinutes: 70,
             indoorOutdoor: 'Indoor',
             coordinates: [26.9912, 75.8543],
+            image: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Anokhi_Museum_of_Hand_Printing.jpg/960px-Anokhi_Museum_of_Hand_Printing.jpg',
             queueEstimateMinutes: 0,
             transitFromPrevious: {
               mode: 'Auto-Rickshaw / Taxi',

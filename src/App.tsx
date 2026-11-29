@@ -33,24 +33,65 @@ import {
   Loader2,
   Languages,
   Leaf,
-  Sparkles
+  X
 } from 'lucide-react';
 
 function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number) {
-  const R = 6371; // Radius of the earth in km
+  const R = 6371;
   const dLat = (lat2 - lat1) * (Math.PI / 180);
   const dLon = (lon2 - lon1) * (Math.PI / 180);
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    Math.cos(lat1 * (Math.PI / 180)) *
+      Math.cos(lat2 * (Math.PI / 180)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
 }
 
+function loadCompletedStopIds(destId: string): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(`yatra-completed-stops-${destId}`);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCompletedStopIds(destId: string, itinerary: Itinerary) {
+  try {
+    const map: Record<string, boolean> = {};
+    itinerary.days.forEach((d) => {
+      d.stops.forEach((s) => {
+        if (s.status === 'completed') {
+          map[s.attractionId || s.id] = true;
+        }
+      });
+    });
+    localStorage.setItem(`yatra-completed-stops-${destId}`, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function applyPersistedCompletions(destId: string, itinerary: Itinerary): Itinerary {
+  const completedMap = loadCompletedStopIds(destId);
+  return {
+    ...itinerary,
+    days: itinerary.days.map((day) => ({
+      ...day,
+      stops: day.stops.map((stop) => ({
+        ...stop,
+        status: completedMap[stop.attractionId || stop.id] ? 'completed' : stop.status,
+      })),
+    })),
+  };
+}
+
 function createDefaultItineraryForDestination(dest: Destination): Itinerary {
   if (DEFAULT_ITINERARIES[dest.id]) {
-    return DEFAULT_ITINERARIES[dest.id];
+    return applyPersistedCompletions(dest.id, DEFAULT_ITINERARIES[dest.id]);
   }
 
   const attrs = dest.attractions && dest.attractions.length > 0 ? dest.attractions : [];
@@ -73,17 +114,20 @@ function createDefaultItineraryForDestination(dest: Destination): Itinerary {
     queueEstimateMinutes: attr.currentQueueMinutes || 10,
     costEstimate: attr.entryFee?.amount || 0,
     image: attr.image,
-    whyRecommended: `Curated key sight in ${dest.name} featuring rich cultural heritage.`,
-    localProTip: attr.skipQueueTip || attr.dressCodeOrTips || 'Visit during daylight for best experience.',
+    whyRecommended: `Curated key sight in ${dest.name} featuring rich local heritage.`,
+    localProTip: attr.skipQueueTip || attr.dressCodeOrTips || 'Visit during daylight for best views.',
     audioGuideScript: `Welcome to ${attr.name}. ${attr.description}`,
     status: 'upcoming' as const,
-    transitFromPrevious: i > 0 ? {
-      mode: 'Auto-Rickshaw / Taxi' as const,
-      durationMinutes: 15,
-      distanceKm: 2.5,
-      notes: `Transit through ${dest.name} center`,
-      trafficStatus: 'Moderate' as const,
-    } : undefined,
+    transitFromPrevious:
+      i > 0
+        ? {
+            mode: 'Auto-Rickshaw / Taxi' as const,
+            durationMinutes: 15,
+            distanceKm: 2.5,
+            notes: `Transit through ${dest.name} center`,
+            trafficStatus: 'Moderate' as const,
+          }
+        : undefined,
   }));
 
   const day2Stops: ItineraryStop[] = day2Attrs.map((attr, i) => ({
@@ -99,27 +143,30 @@ function createDefaultItineraryForDestination(dest: Destination): Itinerary {
     queueEstimateMinutes: attr.currentQueueMinutes || 10,
     costEstimate: attr.entryFee?.amount || 0,
     image: attr.image,
-    whyRecommended: `Secondary discovery sight in ${dest.name} balancing heritage and local vibes.`,
-    localProTip: attr.skipQueueTip || 'Take your time to explore surrounding artisan stalls.',
-    audioGuideScript: `Exploring ${attr.name}, an integral part of ${dest.name}'s character.`,
+    whyRecommended: `Discovery stop in ${dest.name} balancing culture and neighborhood vibe.`,
+    localProTip: attr.skipQueueTip || 'Take your time to explore surrounding streets.',
+    audioGuideScript: `Exploring ${attr.name}, an iconic part of ${dest.name}.`,
     status: 'upcoming' as const,
-    transitFromPrevious: i > 0 ? {
-      mode: 'Auto-Rickshaw / Taxi' as const,
-      durationMinutes: 15,
-      distanceKm: 2.0,
-      notes: `Transit across ${dest.name}`,
-      trafficStatus: 'Moderate' as const,
-    } : undefined,
+    transitFromPrevious:
+      i > 0
+        ? {
+            mode: 'Auto-Rickshaw / Taxi' as const,
+            durationMinutes: 15,
+            distanceKm: 2.0,
+            notes: `Transit across ${dest.name}`,
+            trafficStatus: 'Moderate' as const,
+          }
+        : undefined,
   }));
 
-  return {
+  const baseItinerary: Itinerary = {
     id: `itinerary-${dest.id}`,
     destinationId: dest.id,
     title: `${dest.name} Context-Aware Discovery`,
     summary: `Curated context-aware explorer for ${dest.name}, designed with live environmental timing, manageable queues, and local cultural immersion.`,
     generatedAt: new Date().toISOString(),
-    totalDays: 2,
-    totalEstCost: (dest.avgDailyCost || 60) * 2,
+    totalDays: day2Stops.length > 0 ? 2 : 1,
+    totalEstCost: (dest.avgDailyCost || 60) * (day2Stops.length > 0 ? 2 : 1),
     currency: dest.currency || 'USD',
     isAdapted: false,
     days: [
@@ -131,133 +178,193 @@ function createDefaultItineraryForDestination(dest: Destination): Itinerary {
         walkingDistanceKm: 4.8,
         stops: day1Stops,
       },
-      {
-        dayNumber: 2,
-        dateLabel: 'Day 2: Local Art, Bazaars & Scenic Vistas',
-        theme: 'Culture & Scenic Exploration',
-        dailyEstCost: dest.avgDailyCost || 60,
-        walkingDistanceKm: 3.9,
-        stops: day2Stops,
-      },
+      ...(day2Stops.length > 0
+        ? [
+            {
+              dayNumber: 2,
+              dateLabel: 'Day 2: Local Art, Neighborhoods & Vistas',
+              theme: 'Culture & Scenic Exploration',
+              dailyEstCost: dest.avgDailyCost || 60,
+              walkingDistanceKm: 3.9,
+              stops: day2Stops,
+            },
+          ]
+        : []),
     ],
   };
+
+  return applyPersistedCompletions(dest.id, baseItinerary);
 }
 
 export default function App() {
-  // Destinations catalog state
   const [destinationsList, setDestinationsList] = useState<Destination[]>(DESTINATIONS);
-
-  // Active destination
   const [selectedDestination, setSelectedDestination] = useState<Destination>(DESTINATIONS[0]);
-
-  // Main active tab
   const [activeTab, setActiveTab] = useState<NavTabType>('discover');
 
-  // Device Geolocation state
+  // Device Geolocation & Global Search State
   const [isLocatingDevice, setIsLocatingDevice] = useState(false);
   const [locationStatus, setLocationStatus] = useState<
     'idle' | 'locating' | 'resolved' | 'denied' | 'error' | 'unsupported'
   >('idle');
   const [deviceCoordinates, setDeviceCoordinates] = useState<[number, number] | null>(null);
+  const [isSearchingDestination, setIsSearchingDestination] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
-  // Trip Preferences (user settings for planner)
+  // Toast feedback state
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  }, []);
+
+  // Trip Preferences aligned cleanly with TripPreferences interface
   const [preferences, setPreferences] = useState<TripPreferences>({
     destinationId: DESTINATIONS[0].id,
-    daysCount: 2,
-    budgetTier: 'moderate',
+    travelStyle: 'Cultural & Heritage',
+    partyType: 'Couple',
+    budgetTier: 'Moderate ($$)',
     budgetAmount: DESTINATIONS[0].avgDailyCost * 2,
     currency: DESTINATIONS[0].currency,
-    pace: 'moderate',
-    interests: ['Heritage', 'Culinary', 'Culture'],
-    accessibilityNeeds: [],
-    dietaryRestrictions: ['Vegetarian Friendly'],
-    avoidPeakSun: true,
+    daysCount: 2,
+    startTime: '08:30',
+    endTime: '20:30',
+    interests: ['Architecture', 'Royal Palaces', 'Street Photography'],
+    dietaryNeeds: ['Vegetarian'],
+    mobilityNeeds: '',
   });
 
-  // Environmental context (weather, traffic, crowds)
+  // Live Environmental Context
   const [liveContext, setLiveContext] = useState<LiveEnvironmentalContext>({
     weather: {
-      temp: 28,
+      temp: DESTINATIONS[0].liveConditions.weather.temp,
       condition: 'Sunny',
-      rainProb: 10,
+      rainProb: DESTINATIONS[0].liveConditions.weather.rainProb,
     },
     traffic: {
       level: 'Moderate',
       delayMinutes: 12,
     },
     crowdMultiplier: 1.0,
-    activeAlerts: ['Tourist crowd level normal. Clear skies for outdoor sightseeing.'],
+    activeAlerts: [DESTINATIONS[0].liveConditions.queueAlert],
   });
 
-  // Current active itinerary
-  const [activeItinerary, setActiveItinerary] = useState<Itinerary>(
-    DEFAULT_ITINERARIES[DESTINATIONS[0].id] || createDefaultItineraryForDestination(DESTINATIONS[0])
+  // Active & Baseline Itineraries
+  const [activeItinerary, setActiveItinerary] = useState<Itinerary>(() =>
+    createDefaultItineraryForDestination(DESTINATIONS[0])
   );
-  const [originalItinerary, setOriginalItinerary] = useState<Itinerary | null>(
-    DEFAULT_ITINERARIES[DESTINATIONS[0].id] || createDefaultItineraryForDestination(DESTINATIONS[0])
+  const [originalItinerary, setOriginalItinerary] = useState<Itinerary | null>(() =>
+    createDefaultItineraryForDestination(DESTINATIONS[0])
   );
 
-  // UI state for loading actions
+  // Generation / Adaptation state
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [isAdapting, setIsAdapting] = useState(false);
 
-  // Chat assistant drawer state
+  // Chat Assistant Drawer
   const [isChatOpen, setIsChatOpen] = useState(false);
 
-  // Speech synthesis audio playback
+  // Text-to-Speech state
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
-  // Handle destination switch
-  const handleSelectDestination = useCallback((dest: Destination) => {
-    setSelectedDestination(dest);
-    setPreferences((prev) => ({
-      ...prev,
-      destinationId: dest.id,
-      currency: dest.currency,
-      budgetAmount: dest.avgDailyCost * prev.daysCount,
-    }));
-
-    setLiveContext({
-      weather: {
-        temp: dest.liveConditions?.weather?.temp || 24,
-        condition: dest.liveConditions?.weather?.condition === 'Rainy' ? 'Rainy / Storm' : 'Sunny',
-        rainProb: dest.liveConditions?.weather?.rainProb || 10,
-      },
-      traffic: {
-        level:
-          dest.liveConditions?.trafficIndex === 'Heavy' || dest.liveConditions?.trafficIndex === 'Gridlock'
-            ? 'Heavy Gridlock'
-            : dest.liveConditions?.trafficIndex === 'Light'
-            ? 'Light'
-            : 'Moderate',
-        delayMinutes:
-          dest.liveConditions?.trafficIndex === 'Heavy' || dest.liveConditions?.trafficIndex === 'Gridlock'
-            ? 40
-            : 12,
-      },
-      crowdMultiplier: (dest.liveConditions?.crowdPercentage || 50) > 60 ? 1.3 : 1.0,
-      activeAlerts: [dest.liveConditions?.queueAlert || 'Live conditions normal.'],
-    });
-
-    const itin = createDefaultItineraryForDestination(dest);
-    setActiveItinerary(itin);
-    setOriginalItinerary(itin);
-
-    // Stop audio if playing
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setIsPlayingAudio(false);
+  // Hydrate real live weather from backend Open-Meteo proxy when switching destination
+  const refreshLiveWeather = useCallback(async (dest: Destination) => {
+    try {
+      const [lat, lng] = dest.coordinates;
+      const res = await fetch(`/api/live-weather?lat=${lat}&lng=${lng}`);
+      const data = await res.json();
+      if (data.success && data.weather) {
+        const w = data.weather;
+        setLiveContext((prev) => ({
+          ...prev,
+          weather: {
+            temp: w.temp,
+            condition:
+              w.condition === 'Rainy'
+                ? 'Rainy / Storm'
+                : w.condition === 'Extreme Heat'
+                ? 'Extreme Heat'
+                : w.condition === 'Pleasant'
+                ? 'Pleasant / Cool'
+                : 'Sunny',
+            rainProb: w.rainProb,
+          },
+        }));
+      }
+    } catch {
+      // Keep baseline weather if live fetch unavailable
     }
   }, []);
 
-  // Adapt to specific GPS coordinates (real device or simulated preset)
+  // Destination switch handler
+  const handleSelectDestination = useCallback(
+    (dest: Destination) => {
+      setSelectedDestination(dest);
+      setPreferences((prev) => ({
+        ...prev,
+        destinationId: dest.id,
+        currency: dest.currency,
+        budgetAmount: (dest.avgDailyCost || 85) * prev.daysCount,
+      }));
+
+      setLiveContext({
+        weather: {
+          temp: dest.liveConditions?.weather?.temp ?? 24,
+          condition:
+            dest.liveConditions?.weather?.condition === 'Rainy'
+              ? 'Rainy / Storm'
+              : dest.liveConditions?.weather?.condition === 'Extreme Heat'
+              ? 'Extreme Heat'
+              : 'Sunny',
+          rainProb: dest.liveConditions?.weather?.rainProb ?? 10,
+        },
+        traffic: {
+          level:
+            dest.liveConditions?.trafficIndex === 'Heavy' ||
+            dest.liveConditions?.trafficIndex === 'Gridlock'
+              ? 'Heavy Gridlock'
+              : dest.liveConditions?.trafficIndex === 'Light'
+              ? 'Light'
+              : 'Moderate',
+          delayMinutes:
+            dest.liveConditions?.trafficIndex === 'Heavy' ||
+            dest.liveConditions?.trafficIndex === 'Gridlock'
+              ? 40
+              : 12,
+        },
+        crowdMultiplier: (dest.liveConditions?.crowdPercentage || 50) > 60 ? 1.25 : 1.0,
+        activeAlerts: [dest.liveConditions?.queueAlert || 'Live conditions normal.'],
+      });
+
+      const itin = createDefaultItineraryForDestination(dest);
+      setActiveItinerary(itin);
+      setOriginalItinerary(itin);
+      setGenerationError(null);
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        setIsPlayingAudio(false);
+      }
+
+      refreshLiveWeather(dest);
+    },
+    [refreshLiveWeather]
+  );
+
+  // Fetch live weather for initial destination on mount
+  useEffect(() => {
+    refreshLiveWeather(DESTINATIONS[0]);
+  }, [refreshLiveWeather]);
+
+  // Adapt to specific GPS coordinates via /api/resolve-device-location
   const adaptToCoordinates = useCallback(
     async (latitude: number, longitude: number, label?: string) => {
       setDeviceCoordinates([latitude, longitude]);
       setIsLocatingDevice(true);
       setLocationStatus('locating');
 
-      // 1. Check if device is close to one of the curated destinations (within 100km)
       let closestCurated: Destination | null = null;
       let minDistanceKm = Infinity;
 
@@ -269,7 +376,7 @@ export default function App() {
         }
       }
 
-      if (closestCurated && minDistanceKm < 100) {
+      if (closestCurated && minDistanceKm < 60) {
         const enhancedDest: Destination = {
           ...closestCurated,
           isDeviceLocation: true,
@@ -282,134 +389,33 @@ export default function App() {
         handleSelectDestination(enhancedDest);
         setIsLocatingDevice(false);
         setLocationStatus('resolved');
+        showToast(`Adapted to ${enhancedDest.name}`);
         return;
       }
 
-      // 2. Resolve via the server Gemini geocoder
       try {
         const res = await fetch('/api/resolve-device-location', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lat: latitude, lng: longitude }),
+          body: JSON.stringify({ lat: latitude, lng: longitude, label }),
         });
 
         const data = await res.json();
-        const cityName = data.cityName || label || 'Current City';
-        const countryName = data.countryName || 'Local Region';
-
-        const dynamicDeviceDest: Destination = {
-          id: `device-gps-${latitude.toFixed(2)}-${longitude.toFixed(2)}`,
-          name: cityName,
-          country: countryName,
-          region: data.regionName || 'Device Vicinity',
-          tagline: data.tagline || 'Your live GPS location with context-aware guidance',
-          description: `Live destination discovered directly from your device GPS coordinates (${latitude.toFixed(
-            4
-          )}°, ${longitude.toFixed(
-            4
-          )}°). Personalized itineraries, local language assistance, and live context are tailored to ${cityName}.`,
-          coverImage:
-            data.coverImage ||
-            'https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=1200&q=80',
-          tags: ['Device GPS', 'Live Location', 'Cultural Context', 'Adaptive Itinerary'],
-          coordinates: [latitude, longitude],
-          rating: 4.9,
-          reviewsCount: 1420,
-          bestSeason: 'Year-round adaptive exploration',
-          avgDailyCost: 80,
-          currency: data.currency || 'USD',
-          isDeviceLocation: true,
-          liveConditions: {
-            weather: {
-              temp: 24,
-              condition: 'Sunny',
-              icon: 'Sun',
-              humidity: 52,
-              rainProb: 10,
-              airQuality: 'Good (AQI 42)',
-            },
-            trafficIndex: 'Moderate',
-            crowdLevel: 'Moderate',
-            crowdPercentage: 45,
-            queueAlert: `Live device GPS active in ${cityName}. Local cultural and environmental monitoring is running.`,
-          },
-          localLanguage: data.localLanguage || {
-            name: 'English',
-            code: 'en-US',
-            script: 'Latin',
-            nativeName: 'English',
-            commonGreeting: 'Hello',
-          },
-          attractions:
-            data.landmarks && data.landmarks.length > 0
-              ? data.landmarks.map((l: any, i: number) => ({
-                  id: `device-attr-${i}`,
-                  name: l.name,
-                  category: l.category || 'Heritage',
-                  description: l.description,
-                  image:
-                    l.image ||
-                    'https://images.unsplash.com/photo-1519451241324-20b4ea2c4220?auto=format&fit=crop&w=800&q=80',
-                  coordinates: [
-                    latitude + (i === 0 ? 0.005 : i === 1 ? -0.006 : 0.003),
-                    longitude + (i === 0 ? 0.004 : i === 1 ? 0.005 : -0.006),
-                  ],
-                  rating: 4.8,
-                  reviewsCount: 950,
-                  estDurationMinutes: 90,
-                  currentQueueMinutes: 5,
-                  crowdStatus: 'Moderate',
-                  crowdPercentage: 45,
-                  entryFee: {
-                    amount: 0,
-                    currency: data.currency || 'USD',
-                    isFree: true,
-                    ticketType: 'General Area',
-                  },
-                  openingHours: { open: '09:00 AM', close: '07:00 PM', status: 'Open' },
-                  indoorOutdoor: 'Outdoor',
-                  highlights: ['Local cultural point of interest', 'Accessible pedestrian route'],
-                  bestTimeWindow: 'Morning or golden hour',
-                  dressCodeOrTips: 'Comfortable footwear recommended.',
-                  skipQueueTip: 'Visit early for relaxed pace.',
-                }))
-              : [
-                  {
-                    id: 'device-center',
-                    name: `${cityName} Historic Promenade & Central Square`,
-                    category: 'Heritage',
-                    description: `The central cultural and heritage quarter of ${cityName}.`,
-                    image:
-                      'https://images.unsplash.com/photo-1477959858617-67f30bc75b82?auto=format&fit=crop&w=800&q=80',
-                    coordinates: [latitude, longitude],
-                    rating: 4.9,
-                    reviewsCount: 2200,
-                    estDurationMinutes: 120,
-                    currentQueueMinutes: 0,
-                    crowdStatus: 'Moderate',
-                    crowdPercentage: 40,
-                    entryFee: {
-                      amount: 0,
-                      currency: data.currency || 'USD',
-                      isFree: true,
-                      ticketType: 'Public District',
-                    },
-                    openingHours: { open: 'Open 24 Hours', close: '', status: 'Open' },
-                    indoorOutdoor: 'Outdoor',
-                    highlights: ['Central walking quarter', 'Local cafes & artisans'],
-                    bestTimeWindow: 'Anytime during daylight',
-                    dressCodeOrTips: 'Comfortable walking attire.',
-                    skipQueueTip: 'Explore pedestrian avenues on foot.',
-                  },
-                ],
-        };
-
-        setDestinationsList((prev) => [
-          dynamicDeviceDest,
-          ...prev.filter((d) => d.id !== dynamicDeviceDest.id),
-        ]);
-        handleSelectDestination(dynamicDeviceDest);
-        setLocationStatus('resolved');
+        if (data.success && data.destination) {
+          const resolvedDest: Destination = {
+            ...data.destination,
+            isDeviceLocation: true,
+          };
+          setDestinationsList((prev) => [
+            resolvedDest,
+            ...prev.filter((d) => d.id !== resolvedDest.id),
+          ]);
+          handleSelectDestination(resolvedDest);
+          setLocationStatus('resolved');
+          showToast(`Loaded real places in ${resolvedDest.name}, ${resolvedDest.country}`);
+        } else {
+          setLocationStatus('error');
+        }
       } catch (err) {
         console.error('Failed to resolve device location:', err);
         setLocationStatus('error');
@@ -417,10 +423,58 @@ export default function App() {
         setIsLocatingDevice(false);
       }
     },
-    [handleSelectDestination]
+    [handleSelectDestination, showToast]
   );
 
-  // Device Geolocation Handler: acquire device current location from browser
+  // Global Destination Search Handler (any city in the world)
+  const handleSearchDestination = useCallback(
+    async (query: string) => {
+      const cleaned = query.trim();
+      if (!cleaned) return;
+
+      // Check local catalog first for instant switch
+      const localMatch = destinationsList.find(
+        (d) =>
+          d.name.toLowerCase() === cleaned.toLowerCase() ||
+          `${d.name}, ${d.country}`.toLowerCase() === cleaned.toLowerCase()
+      );
+      if (localMatch) {
+        handleSelectDestination(localMatch);
+        setSearchError(null);
+        showToast(`Switched to ${localMatch.name}`);
+        return;
+      }
+
+      setIsSearchingDestination(true);
+      setSearchError(null);
+      try {
+        const res = await fetch('/api/search-destination', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: cleaned }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success || !data.destination) {
+          setSearchError(data.error || `Could not find "${cleaned}". Try a city name like "Cairo" or "Seoul".`);
+          return;
+        }
+        const searchedDest: Destination = data.destination;
+        setDestinationsList((prev) => [
+          searchedDest,
+          ...prev.filter((d) => d.id !== searchedDest.id),
+        ]);
+        handleSelectDestination(searchedDest);
+        showToast(`Explored ${searchedDest.name}, ${searchedDest.country} with real photos!`);
+      } catch (err) {
+        console.error('Global city search error:', err);
+        setSearchError('Search service temporarily unavailable. Please try again.');
+      } finally {
+        setIsSearchingDestination(false);
+      }
+    },
+    [destinationsList, handleSelectDestination, showToast]
+  );
+
   const detectDeviceLocation = useCallback(() => {
     if (!navigator.geolocation) {
       setLocationStatus('unsupported');
@@ -443,23 +497,7 @@ export default function App() {
     );
   }, [adaptToCoordinates]);
 
-  // Request device location on mount if user hasn't selected anything yet
-  useEffect(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          adaptToCoordinates(position.coords.latitude, position.coords.longitude);
-        },
-        () => {
-          // If denied, stay on curated default
-          console.info('Initial device location check: permission pending or default retained.');
-        },
-        { timeout: 5000, maximumAge: 120000 }
-      );
-    }
-  }, [adaptToCoordinates]);
-
-  // Text-to-Speech audio guide helper with language code support
+  // Text-to-Speech helper with best matching language voice
   const playAudio = useCallback((text: string, langCode?: string) => {
     if (!('speechSynthesis' in window)) return;
 
@@ -467,8 +505,15 @@ export default function App() {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = 0.95;
     utterance.pitch = 1.0;
+
     if (langCode) {
       utterance.lang = langCode;
+      const voices = window.speechSynthesis.getVoices();
+      const baseLang = langCode.split('-')[0].toLowerCase();
+      const exactVoice = voices.find((v) => v.lang.toLowerCase() === langCode.toLowerCase());
+      const baseVoice = voices.find((v) => v.lang.toLowerCase().startsWith(baseLang));
+      if (exactVoice) utterance.voice = exactVoice;
+      else if (baseVoice) utterance.voice = baseVoice;
     }
 
     utterance.onstart = () => setIsPlayingAudio(true);
@@ -485,9 +530,137 @@ export default function App() {
     }
   }, []);
 
-  // Generate Personalized Itinerary via Backend (Gemini API)
+  // Add Attraction directly into Itinerary (from Discover or Plan)
+  const handleAddAttractionToPlan = useCallback(
+    (attr: Attraction, targetDayNumber = 1) => {
+      setActiveItinerary((prev) => {
+        const alreadyExists = prev.days.some((d) =>
+          d.stops.some(
+            (s) =>
+              s.attractionId === attr.id ||
+              s.name.toLowerCase() === attr.name.toLowerCase()
+          )
+        );
+        if (alreadyExists) {
+          showToast(`${attr.name} is already in your itinerary.`);
+          return prev;
+        }
+
+        const updatedDays = prev.days.map((day) => {
+          if (day.dayNumber !== targetDayNumber) return day;
+          const newStop: ItineraryStop = {
+            id: `stop-custom-${attr.id}-${Date.now()}`,
+            attractionId: attr.id,
+            name: attr.name,
+            category: attr.category,
+            arrivalTime: day.stops.length === 0 ? '09:30 AM' : '04:30 PM',
+            departureTime: day.stops.length === 0 ? '11:00 AM' : '06:00 PM',
+            durationMinutes: attr.estDurationMinutes || 90,
+            indoorOutdoor: attr.indoorOutdoor,
+            coordinates: attr.coordinates,
+            queueEstimateMinutes: attr.currentQueueMinutes || 10,
+            image: attr.image,
+            whyRecommended: attr.description,
+            localProTip: attr.skipQueueTip || attr.dressCodeOrTips || 'Visit during golden hour.',
+            costEstimate: attr.entryFee?.amount || 0,
+            audioGuideScript: `Welcome to ${attr.name}. ${attr.description}`,
+            status: 'upcoming',
+          };
+          const stops = [...day.stops, newStop];
+          return {
+            ...day,
+            stops,
+            dailyEstCost: day.dailyEstCost + (newStop.costEstimate || 0),
+          };
+        });
+
+        const totalEstCost = updatedDays.reduce((sum, d) => sum + d.dailyEstCost, 0);
+        showToast(`Added ${attr.name} to Day ${targetDayNumber}`);
+        return { ...prev, days: updatedDays, totalEstCost };
+      });
+    },
+    [showToast]
+  );
+
+  // View specific attraction on Live Navigation Map
+  const handleViewAttractionOnMap = useCallback(
+    (attr: Attraction) => {
+      handleAddAttractionToPlan(attr, 1);
+      setActiveTab('navigate');
+    },
+    [handleAddAttractionToPlan]
+  );
+
+  // Toggle Stop Completion Status (syncs persistently with Budget Tracker & Navigate progress)
+  const handleToggleStopStatus = useCallback(
+    (dayNumber: number, stopId: string) => {
+      setActiveItinerary((prev) => {
+        const updated: Itinerary = {
+          ...prev,
+          days: prev.days.map((d) =>
+            d.dayNumber !== dayNumber
+              ? d
+              : {
+                  ...d,
+                  stops: d.stops.map((s) =>
+                    s.id === stopId
+                      ? {
+                          ...s,
+                          status: s.status === 'completed' ? 'upcoming' : 'completed',
+                        }
+                      : s
+                  ),
+                }
+          ),
+        };
+        saveCompletedStopIds(selectedDestination.id, updated);
+        return updated;
+      });
+    },
+    [selectedDestination.id]
+  );
+
+  // Move Stop Up / Down in PlanView
+  const handleMoveStop = useCallback(
+    (dayNumber: number, index: number, direction: 'up' | 'down') => {
+      setActiveItinerary((prev) => {
+        const updatedDays = prev.days.map((day) => {
+          if (day.dayNumber !== dayNumber) return day;
+          const targetIdx = direction === 'up' ? index - 1 : index + 1;
+          if (targetIdx < 0 || targetIdx >= day.stops.length) return day;
+          const nextStops = [...day.stops];
+          const [moved] = nextStops.splice(index, 1);
+          nextStops.splice(targetIdx, 0, moved);
+          return { ...day, stops: nextStops };
+        });
+        return { ...prev, days: updatedDays };
+      });
+    },
+    []
+  );
+
+  // Remove Stop in PlanView
+  const handleRemoveStop = useCallback((dayNumber: number, stopId: string) => {
+    setActiveItinerary((prev) => {
+      const updatedDays = prev.days.map((day) => {
+        if (day.dayNumber !== dayNumber) return day;
+        const removed = day.stops.find((s) => s.id === stopId);
+        const stops = day.stops.filter((s) => s.id !== stopId);
+        return {
+          ...day,
+          stops,
+          dailyEstCost: Math.max(0, day.dailyEstCost - (removed?.costEstimate || 0)),
+        };
+      });
+      const totalEstCost = updatedDays.reduce((sum, d) => sum + d.dailyEstCost, 0);
+      return { ...prev, days: updatedDays, totalEstCost };
+    });
+  }, []);
+
+  // Generate Personalized Itinerary via Backend
   const handleGenerateItinerary = async () => {
     setIsGenerating(true);
+    setGenerationError(null);
     try {
       const response = await fetch('/api/generate-itinerary', {
         method: 'POST',
@@ -501,17 +674,22 @@ export default function App() {
 
       const data = await response.json();
       if (data.success && data.itinerary) {
-        setActiveItinerary(data.itinerary);
-        setOriginalItinerary(data.itinerary);
+        const synced = applyPersistedCompletions(selectedDestination.id, data.itinerary);
+        setActiveItinerary(synced);
+        setOriginalItinerary(synced);
+        showToast(`Generated ${synced.totalDays}-day itinerary for ${selectedDestination.name}`);
+      } else {
+        setGenerationError(data.error || 'Could not generate itinerary right now.');
       }
     } catch (err) {
       console.error('Itinerary generation error:', err);
+      setGenerationError('Network error while generating itinerary. Please retry.');
     } finally {
       setIsGenerating(false);
     }
   };
 
-  // Trigger real-time adaptation via Backend (Gemini API)
+  // Trigger real-time adaptation via Backend
   const handleAdaptItinerary = async (disruption: {
     id: string;
     type: 'weather_rain' | 'traffic_jam' | 'attraction_closed' | 'crowd_surge' | 'running_late';
@@ -527,11 +705,35 @@ export default function App() {
       severity: disruption.severity || 'warning',
       detectedAt: disruption.detectedAt || new Date().toISOString(),
     };
+
+    // Immediately reflect disruption in LiveContextBar
+    setLiveContext((prev) => ({
+      ...prev,
+      weather:
+        disruption.type === 'weather_rain'
+          ? { ...prev.weather, condition: 'Rainy / Storm', rainProb: 85 }
+          : prev.weather,
+      traffic:
+        disruption.type === 'traffic_jam'
+          ? { level: 'Heavy Gridlock', delayMinutes: 45 }
+          : prev.traffic,
+      crowdMultiplier: disruption.type === 'crowd_surge' ? 1.5 : prev.crowdMultiplier,
+      simulatedDisruption: {
+        id: enrichedDisruption.id,
+        type: enrichedDisruption.type,
+        title: enrichedDisruption.title,
+        description: enrichedDisruption.description,
+        suggestedAdjustment: enrichedDisruption.suggestedAdjustment || '',
+        timestamp: new Date().toISOString(),
+      },
+    }));
+
     try {
       const response = await fetch('/api/adapt-itinerary', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          destination: selectedDestination,
           currentItinerary: activeItinerary,
           disruption: enrichedDisruption,
           liveConditions: {
@@ -545,6 +747,7 @@ export default function App() {
       const data = await response.json();
       if (data.success && data.adaptedItinerary) {
         setActiveItinerary(data.adaptedItinerary);
+        showToast(`Itinerary adapted for ${disruption.title}`);
       }
     } catch (err) {
       console.error('Adaptation error:', err);
@@ -553,7 +756,6 @@ export default function App() {
     }
   };
 
-  // Reset to original itinerary
   const handleResetOriginalItinerary = () => {
     if (originalItinerary) {
       setActiveItinerary(originalItinerary);
@@ -565,11 +767,11 @@ export default function App() {
       traffic: { ...prev.traffic, level: 'Moderate', delayMinutes: 12 },
       crowdMultiplier: 1.0,
     }));
+    showToast('Restored baseline itinerary & normal conditions');
   };
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
-      {/* Top Navbar */}
       <Navbar
         destinations={destinationsList}
         selectedDestination={selectedDestination}
@@ -578,6 +780,7 @@ export default function App() {
         onSelectTab={setActiveTab}
         onTabChange={setActiveTab}
         liveContext={liveContext}
+        isAdapted={Boolean(activeItinerary.isAdapted)}
         onOpenChat={() => setIsChatOpen(true)}
         isLocatingDevice={isLocatingDevice}
         onDetectDeviceLocation={detectDeviceLocation}
@@ -592,7 +795,7 @@ export default function App() {
             {isLocatingDevice ? (
               <div className="flex items-center gap-2 text-blue-600">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span className="font-medium">Connecting to GPS and adapting local intelligence...</span>
+                <span className="font-medium">Connecting to GPS and loading real local places...</span>
               </div>
             ) : selectedDestination.isDeviceLocation ? (
               <div className="flex items-center gap-2 text-emerald-800 font-medium">
@@ -601,7 +804,7 @@ export default function App() {
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
                 </span>
                 <span>
-                  Adapted to your device GPS location:{' '}
+                  Adapted to your GPS location:{' '}
                   <strong className="text-emerald-950 font-bold">
                     {selectedDestination.name}, {selectedDestination.country}
                   </strong>
@@ -631,7 +834,7 @@ export default function App() {
               <div className="flex items-center gap-2 text-slate-600">
                 <MapPin className="w-3.5 h-3.5 text-emerald-600" />
                 <span>
-                  Viewing destination: <strong>{selectedDestination.name}</strong>
+                  Viewing destination: <strong>{selectedDestination.name}, {selectedDestination.country}</strong>
                 </span>
                 <button
                   type="button"
@@ -639,7 +842,7 @@ export default function App() {
                   className="text-emerald-700 underline font-semibold hover:text-emerald-800 ml-1 cursor-pointer flex items-center gap-1"
                 >
                   <Radio className="w-3 h-3 text-emerald-600" />
-                  <span>Switch to my device location</span>
+                  <span>Use my GPS location</span>
                 </button>
               </div>
             )}
@@ -681,7 +884,7 @@ export default function App() {
         </div>
       </div>
 
-      {/* Environmental Context & Live Alert Ribbon */}
+      {/* Live Environmental Context Ribbon */}
       <LiveContextBar
         destination={selectedDestination}
         liveContext={liveContext}
@@ -693,29 +896,29 @@ export default function App() {
               id: `alert-rain-${Date.now()}`,
               type: 'weather_rain' as const,
               title: 'Sudden Heavy Rainstorm (85% Precipitation)',
-              description: 'Heavy precipitation incoming. Outdoor attractions and walkways are slippery.',
-              suggestedAdjustment: 'Reroute to covered museums and royal indoor galleries.',
+              description: 'Heavy precipitation incoming. Outdoor walkways are slippery.',
+              suggestedAdjustment: 'Reroute to covered museums and indoor heritage galleries.',
             },
             traffic_jam: {
               id: `alert-traffic-${Date.now()}`,
               type: 'traffic_jam' as const,
               title: 'Severe Arterial Traffic (+45 mins delay)',
               description: 'Major transit corridor congested.',
-              suggestedAdjustment: 'Reroute via rapid underground rail and nearby pedestrian avenues.',
+              suggestedAdjustment: 'Reroute via rapid transit and walkable nearby clusters.',
             },
             attraction_closed: {
               id: `alert-closed-${Date.now()}`,
               type: 'attraction_closed' as const,
-              title: 'Monument Closed for State VIP Reception',
-              description: 'Temporarily closed for diplomatic visit.',
-              suggestedAdjustment: 'Substitute with adjacent historical observatory.',
+              title: 'Monument Closed for State Reception',
+              description: 'Temporarily closed for official event.',
+              suggestedAdjustment: 'Substitute with nearby premier cultural gallery.',
             },
             crowd_surge: {
               id: `alert-crowd-${Date.now()}`,
               type: 'crowd_surge' as const,
-              title: '90-Minute Unplanned Queue Surge at Ticket Turnstile',
-              description: 'Tour groups arrived simultaneously.',
-              suggestedAdjustment: 'Issue fast-track QR bypass passes or shift visit to golden hour.',
+              title: '90-Minute Unplanned Queue Surge',
+              description: 'Tour buses arrived simultaneously.',
+              suggestedAdjustment: 'Shift outdoor stop to twilight and prioritize low-queue sights.',
             },
           };
           handleAdaptItinerary(disruptionMap[type]);
@@ -723,14 +926,18 @@ export default function App() {
         onClearDisruption={handleResetOriginalItinerary}
       />
 
-      {/* Main Screen Content */}
+      {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6">
         {activeTab === 'discover' && (
           <DiscoverView
             destination={selectedDestination}
+            activeItinerary={activeItinerary}
             onSelectAttraction={(attr: Attraction) => {
+              handleAddAttractionToPlan(attr, 1);
               setActiveTab('plan');
             }}
+            onAddAttractionToPlan={(attr: Attraction) => handleAddAttractionToPlan(attr, 1)}
+            onViewAttractionOnMap={handleViewAttractionOnMap}
             onStartPlanning={() => setActiveTab('plan')}
             onPlayAudio={playAudio}
             isPlayingAudio={isPlayingAudio}
@@ -739,7 +946,10 @@ export default function App() {
             locationStatus={locationStatus}
             deviceCoordinates={deviceCoordinates}
             onSelectCustomCoordinates={(lat, lng, label) => adaptToCoordinates(lat, lng, label)}
-            onNavigateToTab={(tab) => setActiveTab(tab as any)}
+            onSearchDestination={handleSearchDestination}
+            isSearchingDestination={isSearchingDestination}
+            searchError={searchError}
+            onNavigateToTab={(tab) => setActiveTab(tab as NavTabType)}
           />
         )}
 
@@ -752,7 +962,12 @@ export default function App() {
             onUpdateLiveContext={setLiveContext}
             onGenerateItinerary={handleGenerateItinerary}
             isGenerating={isGenerating}
+            generationError={generationError}
             activeItinerary={activeItinerary}
+            onToggleStopStatus={handleToggleStopStatus}
+            onMoveStop={handleMoveStop}
+            onRemoveStop={handleRemoveStop}
+            onAddAttractionToDay={handleAddAttractionToPlan}
             onNavigateToTab={(tab) => setActiveTab(tab)}
             onPlayAudio={playAudio}
           />
@@ -770,6 +985,8 @@ export default function App() {
           <NavigateView
             destination={selectedDestination}
             itinerary={activeItinerary}
+            deviceCoordinates={deviceCoordinates}
+            onToggleStopStatus={handleToggleStopStatus}
             onPlayAudio={playAudio}
             isPlayingAudio={isPlayingAudio}
             onStopAudio={stopAudio}
@@ -786,6 +1003,7 @@ export default function App() {
             onAdaptItinerary={handleAdaptItinerary}
             isAdapting={isAdapting}
             onApplyAdaptedItinerary={() => {
+              showToast('Adapted route confirmed for navigation!');
               setActiveTab('navigate');
             }}
             onResetOriginalItinerary={handleResetOriginalItinerary}
@@ -793,7 +1011,6 @@ export default function App() {
           />
         )}
 
-        {/* Feature: Local Language Assistant */}
         {activeTab === 'language' && (
           <LocalLanguageAssistantView
             destination={selectedDestination}
@@ -803,15 +1020,14 @@ export default function App() {
           />
         )}
 
-        {/* Feature: Responsible Tourism */}
         {activeTab === 'responsible' && (
           <ResponsibleTourismView
             destination={selectedDestination}
+            activeItinerary={activeItinerary}
           />
         )}
       </main>
 
-      {/* Travel Assistant Chat Drawer */}
       <TravelAssistantDrawer
         isOpen={isChatOpen}
         onClose={() => setIsChatOpen(false)}
@@ -819,8 +1035,23 @@ export default function App() {
         itinerary={activeItinerary}
         liveContext={liveContext}
         onPlayAudio={playAudio}
-        onNavigateToTab={(tab) => setActiveTab(tab as any)}
+        onNavigateToTab={(tab) => setActiveTab(tab as NavTabType)}
       />
+
+      {/* Non-blocking Toast Banner */}
+      {toastMessage && (
+        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-emerald-500/40 flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 duration-200">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            className="text-slate-400 hover:text-white ml-1 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Footer */}
       <footer className="bg-white border-t border-slate-200 mt-12 py-8 text-center text-xs text-slate-500 space-y-2">

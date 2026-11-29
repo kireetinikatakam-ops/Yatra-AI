@@ -2,36 +2,36 @@ import React, { useState } from 'react';
 import {
   Search,
   Clock,
-  Users,
   MapPin,
   Star,
-  Compass,
   Sparkles,
   Info,
   Calendar,
   Volume2,
   Check,
   ChevronRight,
-  ShieldAlert,
   ArrowRight,
-  Filter,
   Camera,
   Radio,
   Loader2,
   Languages,
   Map as MapIcon,
-  RefreshCw,
   Sun,
-  CloudRain,
   Car,
-  AlertTriangle,
-  Globe
+  Globe,
+  PlusCircle,
+  CheckCircle2,
+  Navigation
 } from 'lucide-react';
-import { Destination, Attraction, TripPreferences } from '../types';
+import { Destination, Attraction, Itinerary } from '../types';
+import { PlaceImage } from './PlaceImage';
 
 interface DiscoverViewProps {
   destination: Destination;
+  activeItinerary?: Itinerary | null;
   onSelectAttraction: (attraction: Attraction) => void;
+  onAddAttractionToPlan?: (attraction: Attraction) => void;
+  onViewAttractionOnMap?: (attraction: Attraction) => void;
   onStartPlanning: () => void;
   onPlayAudio: (text: string, langCode?: string) => void;
   isPlayingAudio: boolean;
@@ -40,41 +40,58 @@ interface DiscoverViewProps {
   locationStatus?: 'idle' | 'locating' | 'resolved' | 'denied' | 'error' | 'unsupported';
   deviceCoordinates?: [number, number] | null;
   onSelectCustomCoordinates?: (lat: number, lng: number, label?: string) => void;
+  onSearchDestination?: (query: string) => Promise<void>;
+  isSearchingDestination?: boolean;
+  searchError?: string | null;
   onNavigateToTab?: (tab: 'plan' | 'navigate' | 'adapt' | 'language' | 'know' | 'responsible') => void;
 }
 
-const FALLBACK_PHOTO = 'https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=1200&q=80';
-
 const PRESET_LOCATIONS = [
   { name: 'New Delhi', country: 'India', lat: 28.6139, lng: 77.2090 },
-  { name: 'Tokyo', country: 'Japan', lat: 35.6762, lng: 139.6503 },
-  { name: 'Rome', country: 'Italy', lat: 41.9028, lng: 12.4964 },
-  { name: 'Paris', country: 'France', lat: 48.8566, lng: 2.3522 },
+  { name: 'London', country: 'UK', lat: 51.5074, lng: -0.1278 },
+  { name: 'Dubai', country: 'UAE', lat: 25.2048, lng: 55.2708 },
   { name: 'Singapore', country: 'Singapore', lat: 1.3521, lng: 103.8198 },
-  { name: 'New York', country: 'USA', lat: 40.7128, lng: -74.0060 },
+  { name: 'Bangkok', country: 'Thailand', lat: 13.7563, lng: 100.5018 },
+  { name: 'Barcelona', country: 'Spain', lat: 41.3874, lng: 2.1686 },
 ];
 
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
   destination,
+  activeItinerary,
   onSelectAttraction,
+  onAddAttractionToPlan,
+  onViewAttractionOnMap,
   onStartPlanning,
   onPlayAudio,
   isPlayingAudio,
   onDetectDeviceLocation,
   isLocatingDevice = false,
-  locationStatus = 'idle',
   deviceCoordinates,
   onSelectCustomCoordinates,
+  onSearchDestination,
+  isSearchingDestination = false,
+  searchError = null,
   onNavigateToTab,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [globalCityInput, setGlobalCityInput] = useState<string>('');
   const [sortBy, setSortBy] = useState<'default' | 'queue' | 'rating' | 'free'>('default');
   const [activeModalAttraction, setActiveModalAttraction] = useState<Attraction | null>(null);
 
   const categories = ['All', 'Heritage', 'Culinary', 'Culture', 'Nature', 'Spiritual', 'Adventure'];
 
-  // Filter and sort attractions
+  const isInItinerary = (attr: Attraction) => {
+    if (!activeItinerary?.days) return false;
+    return activeItinerary.days.some((d) =>
+      d.stops.some(
+        (s) =>
+          s.attractionId === attr.id ||
+          s.name.toLowerCase() === attr.name.toLowerCase()
+      )
+    );
+  };
+
   let filteredAttractions = destination.attractions.filter((item) => {
     const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
     const matchesSearch =
@@ -98,11 +115,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     });
   }
 
+  const handleGlobalSearchSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!globalCityInput.trim() || !onSearchDestination) return;
+    await onSearchDestination(globalCityInput.trim());
+    setGlobalCityInput('');
+  };
+
   return (
     <div className="space-y-6 pb-16">
-      {/* Device Location Adaptation Ribbon */}
+      {/* Global Destination Search & Device Location Adaptation Ribbon */}
       <section
-        aria-label="Location Adaptation Controls"
+        aria-label="Global Search and Location Adaptation Controls"
         className={`rounded-2xl border p-4 sm:p-5 transition-all ${
           destination.isDeviceLocation
             ? 'bg-gradient-to-r from-emerald-950 via-slate-900 to-slate-900 border-emerald-500/40 text-white shadow-md'
@@ -131,7 +155,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               >
                 {destination.isDeviceLocation
                   ? 'Active Device Location Mode'
-                  : 'Context-Aware Location Adaptation'}
+                  : 'Explore Anywhere on Earth • Real Place Photography'}
               </h2>
               {destination.isDeviceLocation && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
@@ -159,78 +183,89 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 </>
               ) : (
                 <>
-                  Currently viewing curated destination:{' '}
+                  Exploring{' '}
                   <span className="font-bold text-slate-900">{destination.name}, {destination.country}</span>.
-                  Adapt to your live surroundings to explore near you.
+                  Search any city worldwide or switch to your live GPS location.
                 </>
               )}
             </p>
-
-            <p
-              className={`text-xs ${
-                destination.isDeviceLocation ? 'text-slate-300' : 'text-slate-500'
-              } max-w-2xl leading-relaxed`}
-            >
-              {destination.isDeviceLocation
-                ? `Tailored cultural sights, authentic imagery, local currency (${destination.currency}), and ${destination.localLanguage?.name || 'regional'} speech phrases are actively mapped to your device position.`
-                : 'Click below to detect your device GPS coordinates. Sights, weather, transit queues, and local language assistant will automatically re-calibrate to your city.'}
-            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onSearchDestination && (
+              <form onSubmit={handleGlobalSearchSubmit} className="flex items-center gap-1.5">
+                <div className="relative">
+                  <Globe className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={globalCityInput}
+                    onChange={(e) => setGlobalCityInput(e.target.value)}
+                    placeholder="Search any city (e.g. Cairo, Bali, Seoul)..."
+                    className={`pl-8 pr-3 py-2 rounded-xl text-xs border w-56 sm:w-64 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 ${
+                      destination.isDeviceLocation
+                        ? 'bg-slate-800 border-slate-700 text-white placeholder-slate-400'
+                        : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
+                    }`}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isSearchingDestination || !globalCityInput.trim()}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  {isSearchingDestination ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5" />
+                  )}
+                  <span>Explore</span>
+                </button>
+              </form>
+            )}
+
             {onDetectDeviceLocation && (
               <button
                 type="button"
                 id="dashboard-adapt-gps-btn"
                 onClick={onDetectDeviceLocation}
                 disabled={isLocatingDevice}
-                className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer shadow-xs active:scale-95 ${
-                  destination.isDeviceLocation
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                }`}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-2 transition-all cursor-pointer shadow-xs active:scale-95"
               >
                 {isLocatingDevice ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Detecting GPS Coordinates...</span>
+                    <span>Detecting GPS...</span>
                   </>
                 ) : (
                   <>
                     <Radio className="w-3.5 h-3.5" />
-                    <span>{destination.isDeviceLocation ? 'Re-Sync Device GPS' : 'Adapt to My Device Location'}</span>
+                    <span>{destination.isDeviceLocation ? 'Re-Sync GPS' : 'My Location'}</span>
                   </>
                 )}
-              </button>
-            )}
-
-            {onNavigateToTab && destination.isDeviceLocation && (
-              <button
-                type="button"
-                onClick={() => onNavigateToTab('navigate')}
-                className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold flex items-center gap-1.5 border border-slate-700 cursor-pointer"
-              >
-                <MapIcon className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Live GPS Map</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Quick Simulation Presets for Testing */}
+        {searchError && (
+          <div className="mt-2.5 text-xs text-rose-500 font-medium">{searchError}</div>
+        )}
+
+        {/* Quick Global Destinations Strip */}
         {onSelectCustomCoordinates && (
-          <div className="mt-3 pt-3 border-t border-slate-200/40 flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="mt-3 pt-3 border-t border-slate-200/30 flex flex-wrap items-center gap-1.5 text-xs">
             <span
               className={`font-semibold text-[11px] ${
                 destination.isDeviceLocation ? 'text-slate-400' : 'text-slate-500'
               }`}
             >
-              Test or Simulate Location:
+              Quick Explore Anywhere:
             </span>
             {PRESET_LOCATIONS.map((preset) => (
               <button
                 key={preset.name}
                 type="button"
+                disabled={isLocatingDevice || isSearchingDestination}
                 onClick={() => onSelectCustomCoordinates(preset.lat, preset.lng, preset.name)}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                   destination.name.toLowerCase().includes(preset.name.toLowerCase())
@@ -247,17 +282,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         )}
       </section>
 
-      {/* Destination Hero Card */}
+      {/* Destination Hero Card with Real City Photograph */}
       <div className="relative rounded-2xl overflow-hidden shadow-lg border border-slate-200 bg-slate-900 text-white">
         <div className="absolute inset-0 z-0">
-          <img
-            src={destination.coverImage || FALLBACK_PHOTO}
-            alt={destination.name}
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).src = FALLBACK_PHOTO;
-            }}
-            className="w-full h-full object-cover opacity-35 filter brightness-90"
-            referrerPolicy="no-referrer"
+          <PlaceImage
+            placeName={destination.name}
+            cityName={destination.country}
+            preferredUrl={destination.coverImage}
+            coordinates={destination.coordinates}
+            alt={`${destination.name}, ${destination.country}`}
+            loading="eager"
+            className="w-full h-full object-cover opacity-45 filter brightness-90"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-900/70 to-slate-900/30" />
         </div>
@@ -270,7 +305,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             </div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-slate-300 text-xs font-medium backdrop-blur-xs">
               <Camera className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Authentic Place Photography</span>
+              <span>Verified Place Photography</span>
             </div>
             {destination.isDeviceLocation && (
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-xs font-semibold">
@@ -402,6 +437,43 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
       </div>
 
+      {/* Real Place Photo Strip Showcase */}
+      {destination.attractions.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Camera className="w-4 h-4 text-emerald-600" />
+              <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                Real Photography Gallery • {destination.name}
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-500">Click any photo to inspect sight details</span>
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+            {destination.attractions.slice(0, 6).map((attr) => (
+              <button
+                key={`strip-${attr.id}`}
+                type="button"
+                onClick={() => setActiveModalAttraction(attr)}
+                className="group relative h-20 rounded-xl overflow-hidden border border-slate-200 cursor-pointer text-left"
+              >
+                <PlaceImage
+                  placeName={attr.name}
+                  cityName={destination.name}
+                  preferredUrl={attr.image}
+                  coordinates={attr.coordinates}
+                  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                <span className="absolute bottom-1.5 left-1.5 right-1.5 text-[10px] font-bold text-white truncate">
+                  {attr.name}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Live Conditions & Cultural Etiquette Quick Bar */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3.5">
@@ -469,7 +541,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             </p>
           </div>
 
-          {/* Sort Selector */}
           <div className="flex items-center gap-2 self-end sm:self-auto">
             <span className="text-xs text-slate-500 font-medium">Sort by:</span>
             <select
@@ -486,7 +557,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          {/* Category Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 no-scrollbar">
             {categories.map((cat) => (
               <button
@@ -504,21 +574,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             ))}
           </div>
 
-          {/* Search Field */}
           <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder={`Search ${destination.name} sights, food, or temples...`}
+              placeholder={`Filter ${destination.name} sights...`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white text-xs pl-9 pr-4 py-2 rounded-lg border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-slate-800 placeholder-slate-400 shadow-xs"
+              className="w-full bg-white text-xs pl-9 pr-7 py-2 rounded-lg border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-slate-800 placeholder-slate-400 shadow-xs"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
               >
                 ×
               </button>
@@ -535,7 +604,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           </div>
           <h3 className="text-base font-bold text-slate-900">No matching sights found</h3>
           <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            Try resetting your search query or selecting "All" categories to see all points of interest.
+            Try resetting your filter query or selecting "All" categories to see all points of interest.
           </p>
           <button
             type="button"
@@ -551,6 +620,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredAttractions.map((attraction) => {
+            const added = isInItinerary(attraction);
             const queueColor =
               attraction.currentQueueMinutes > 30
                 ? 'bg-rose-50 text-rose-700 border-rose-200'
@@ -564,17 +634,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 className="group bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between"
               >
                 <div>
-                  {/* Image & Badges */}
-                  <div className="relative h-48 w-full overflow-hidden bg-slate-100">
-                    <img
-                      src={attraction.image || FALLBACK_PHOTO}
+                  <div
+                    onClick={() => setActiveModalAttraction(attraction)}
+                    className="relative h-48 w-full overflow-hidden bg-slate-100 cursor-pointer"
+                  >
+                    <PlaceImage
+                      placeName={attraction.name}
+                      cityName={destination.name}
+                      preferredUrl={attraction.image}
+                      coordinates={attraction.coordinates}
                       alt={attraction.name}
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = FALLBACK_PHOTO;
-                      }}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      referrerPolicy="no-referrer"
-                      loading="lazy"
                     />
                     <div className="absolute top-3 left-3 flex items-center gap-1.5">
                       <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-900/80 text-white backdrop-blur-xs">
@@ -585,7 +655,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       </span>
                     </div>
 
-                    {/* Queue status tag */}
                     <div className="absolute top-3 right-3">
                       <div
                         className={`px-2 py-1 rounded-md text-[11px] font-bold border backdrop-blur-xs flex items-center gap-1 shadow-xs ${queueColor}`}
@@ -609,11 +678,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
                     <div className="absolute bottom-3 right-3 bg-slate-950/75 backdrop-blur-xs text-emerald-300 px-2 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 shadow-xs">
                       <Camera className="w-2.5 h-2.5 text-emerald-400" />
-                      <span>Authentic Photo</span>
+                      <span>Real Photo</span>
                     </div>
                   </div>
 
-                  {/* Content Body */}
                   <div className="p-4 space-y-3">
                     <div>
                       <h3 className="font-bold text-slate-900 text-base font-heading group-hover:text-emerald-700 transition-colors line-clamp-1">
@@ -624,23 +692,19 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       </p>
                     </div>
 
-                    {/* Highlights tags */}
                     {attraction.highlights && attraction.highlights.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap gap-1">
-                          {attraction.highlights.slice(0, 2).map((hl, i) => (
-                            <span
-                              key={i}
-                              className="px-2 py-0.5 rounded text-[11px] bg-slate-100 text-slate-700 line-clamp-1 max-w-[220px]"
-                            >
-                              • {hl}
-                            </span>
-                          ))}
-                        </div>
+                      <div className="flex flex-wrap gap-1">
+                        {attraction.highlights.slice(0, 2).map((hl, i) => (
+                          <span
+                            key={i}
+                            className="px-2 py-0.5 rounded text-[11px] bg-slate-100 text-slate-700 line-clamp-1 max-w-[220px]"
+                          >
+                            • {hl}
+                          </span>
+                        ))}
                       </div>
                     )}
 
-                    {/* Live Context & Timing Row */}
                     <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-[11px] text-slate-600">
                       <div className="flex items-center gap-1">
                         <Clock className="w-3.5 h-3.5 text-slate-400" />
@@ -657,15 +721,49 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   </div>
                 </div>
 
-                {/* Actions */}
                 <div className="p-4 pt-0 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setActiveModalAttraction(attraction)}
                     className="flex-1 py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold text-center transition-colors cursor-pointer"
                   >
-                    View Details & Tips
+                    Details
                   </button>
+
+                  {onAddAttractionToPlan && (
+                    <button
+                      type="button"
+                      onClick={() => onAddAttractionToPlan(attraction)}
+                      className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                        added
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      }`}
+                    >
+                      {added ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>In Plan</span>
+                        </>
+                      ) : (
+                        <>
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          <span>Add Stop</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {onViewAttractionOnMap && (
+                    <button
+                      type="button"
+                      onClick={() => onViewAttractionOnMap(attraction)}
+                      className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-emerald-600 transition-colors cursor-pointer"
+                      title="Locate on Interactive Map"
+                    >
+                      <Navigation className="w-4 h-4" />
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -690,15 +788,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {activeModalAttraction && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
-            <div className="relative h-56 w-full bg-slate-100">
-              <img
-                src={activeModalAttraction.image || FALLBACK_PHOTO}
+            <div className="relative h-64 w-full bg-slate-100">
+              <PlaceImage
+                placeName={activeModalAttraction.name}
+                cityName={destination.name}
+                preferredUrl={activeModalAttraction.image}
+                coordinates={activeModalAttraction.coordinates}
                 alt={activeModalAttraction.name}
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = FALLBACK_PHOTO;
-                }}
+                loading="eager"
                 className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
               />
               <button
                 type="button"
@@ -712,7 +810,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               </div>
               <div className="absolute bottom-4 right-4 bg-slate-950/80 text-emerald-300 px-3 py-1 rounded-lg text-xs font-semibold backdrop-blur-xs flex items-center gap-1.5 shadow-sm">
                 <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Authentic Photo</span>
+                <span>Verified Place Photo</span>
               </div>
             </div>
 
@@ -721,7 +819,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <h2 className="text-2xl font-bold text-slate-900 font-heading">
                   {activeModalAttraction.name}
                 </h2>
-                <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
                   <div className="flex items-center gap-1 text-amber-500 font-bold">
                     <Star className="w-3.5 h-3.5 fill-amber-500" />
                     <span>{activeModalAttraction.rating}</span>
@@ -740,7 +838,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 {activeModalAttraction.description}
               </p>
 
-              {/* Insider Recommendation */}
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2">
                 <div className="text-xs font-bold text-emerald-800 uppercase tracking-wide flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-emerald-600" />
@@ -754,7 +851,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 </div>
               </div>
 
-              {/* Cultural Etiquette */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
                 <div className="text-xs font-bold text-slate-700 uppercase tracking-wide flex items-center gap-1.5">
                   <Info className="w-4 h-4 text-slate-500" />
@@ -765,7 +861,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 </p>
               </div>
 
-              {/* Highlights */}
               {activeModalAttraction.highlights && activeModalAttraction.highlights.length > 0 && (
                 <div>
                   <div className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">
@@ -785,25 +880,42 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 </div>
               )}
 
-              <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onPlayAudio(
-                      `${activeModalAttraction.name}. ${activeModalAttraction.description}. Best time to visit is ${activeModalAttraction.bestTimeWindow}. Insider tip: ${activeModalAttraction.skipQueueTip}`
-                    )
-                  }
-                  className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Volume2 className="w-4 h-4 text-slate-600" />
-                  <span>Listen to Audio Guide</span>
-                </button>
+              <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onPlayAudio(
+                        `${activeModalAttraction.name}. ${activeModalAttraction.description}. Best time to visit is ${activeModalAttraction.bestTimeWindow}. Insider tip: ${activeModalAttraction.skipQueueTip}`
+                      )
+                    }
+                    className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Volume2 className="w-4 h-4 text-slate-600" />
+                    <span>Audio Guide</span>
+                  </button>
+
+                  {onViewAttractionOnMap && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = activeModalAttraction;
+                        setActiveModalAttraction(null);
+                        onViewAttractionOnMap(target);
+                      }}
+                      className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <MapPin className="w-4 h-4 text-emerald-600" />
+                      <span>Show on Map</span>
+                    </button>
+                  )}
+                </div>
 
                 <button
                   type="button"
                   onClick={() => {
+                    onSelectAttraction(activeModalAttraction);
                     setActiveModalAttraction(null);
-                    onStartPlanning();
                   }}
                   className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
                 >

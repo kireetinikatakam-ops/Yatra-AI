@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   BookOpen,
   ShieldCheck,
@@ -10,11 +10,12 @@ import {
   PhoneCall,
   CheckSquare,
   Square,
-  HelpCircle,
   Volume2,
   Languages,
   Leaf,
-  ChevronRight
+  ChevronRight,
+  Loader2,
+  Plus
 } from 'lucide-react';
 import { Destination, KnowBeforeYouGoData } from '../types';
 import { KNOW_BEFORE_YOU_GO_DEFAULT } from '../data/destinations';
@@ -30,32 +31,173 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
   onPlayAudio,
   onNavigateToTab,
 }) => {
-  const data: KnowBeforeYouGoData =
-    KNOW_BEFORE_YOU_GO_DEFAULT[destination.id] || KNOW_BEFORE_YOU_GO_DEFAULT['jaipur'];
+  const [dynamicCache, setDynamicCache] = useState<Record<string, KnowBeforeYouGoData>>({});
+  const [isLoadingIntel, setIsLoadingIntel] = useState(false);
 
-  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
+  const staticPreset = KNOW_BEFORE_YOU_GO_DEFAULT[destination.id];
+  const fallbackTemplate: KnowBeforeYouGoData = {
+    culturalEtiquette: [
+      `Learn a polite greeting ("${destination.localLanguage?.commonGreeting || 'Hello'}") in ${destination.localLanguage?.name || 'the local language'} before starting conversations.`,
+      `Ask permission before photographing local residents or inside sacred sanctuaries in ${destination.name}.`,
+      `Follow posted quiet hours and queue conventions at heritage sites across ${destination.country}.`,
+    ],
+    dressCodeRules: [
+      'Wear breathable, comfortable walking footwear suitable for stone plazas and historic lanes.',
+      'Carry a light scarf or layer for entering religious buildings or air-conditioned museums.',
+    ],
+    localScamsAndSafety: [
+      'Use official metered taxis, verified ride-hailing apps, or official transit passes instead of unsolicited touts.',
+      'Purchase monument entry tickets only at official box offices or verified government portals.',
+    ],
+    ticketHacks: [
+      `Arrive within the first 45 minutes of opening to beat mid-day tour bus crowds in ${destination.name}.`,
+      'Keep offline mobile screenshots of QR tickets and passport ID ready for smooth entry checks.',
+    ],
+    hourlyCrowdForecast: [
+      { hour: '08:00', crowdLevel: 20, queueWait: 5 },
+      { hour: '10:00', crowdLevel: 55, queueWait: 20 },
+      { hour: '12:00', crowdLevel: 85, queueWait: 40 },
+      { hour: '14:00', crowdLevel: 75, queueWait: 30 },
+      { hour: '16:00', crowdLevel: 65, queueWait: 25 },
+      { hour: '18:00', crowdLevel: 45, queueWait: 10 },
+      { hour: '20:00', crowdLevel: 25, queueWait: 5 },
+    ],
+    packingEssentials: [
+      'Reusable Insulated Water Bottle',
+      'Portable Power Bank & Universal Adapter',
+      'Comfortable Walking Shoes',
+      'Sun Protection & Hat',
+      'Light Cover Layer / Scarf',
+    ],
+    emergencyNumbers: [
+      { label: 'Universal Emergency', number: '112 / 911' },
+      { label: 'Local Medical & Police', number: 'Check Embassy / Hotel Desk' },
+    ],
+  };
+
+  useEffect(() => {
+    if (staticPreset || dynamicCache[destination.id]) return;
+
+    let cancelled = false;
+    setIsLoadingIntel(true);
+
+    fetch('/api/know-before-you-go', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ destination }),
+    })
+      .then((res) => res.json())
+      .then((resData) => {
+        if (!cancelled && resData.success && resData.data) {
+          setDynamicCache((prev) => ({ ...prev, [destination.id]: resData.data }));
+        }
+      })
+      .catch((err) => {
+        console.warn('Dynamic pre-visit intel fetch skipped:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingIntel(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [destination, staticPreset, dynamicCache]);
+
+  const data: KnowBeforeYouGoData =
+    staticPreset || dynamicCache[destination.id] || fallbackTemplate;
+
+  // Persistent packing checklist & custom items per destination
+  const checkStorageKey = `yatra-packing-checks-${destination.id}`;
+  const customItemsStorageKey = `yatra-packing-custom-${destination.id}`;
+
+  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem(checkStorageKey);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [customPackingItems, setCustomPackingItems] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(customItemsStorageKey);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [newPackingItem, setNewPackingItem] = useState('');
+
+  useEffect(() => {
+    try {
+      const savedChecks = localStorage.getItem(`yatra-packing-checks-${destination.id}`);
+      setCheckedItems(savedChecks ? JSON.parse(savedChecks) : {});
+      const savedCustom = localStorage.getItem(`yatra-packing-custom-${destination.id}`);
+      setCustomPackingItems(savedCustom ? JSON.parse(savedCustom) : []);
+    } catch {
+      setCheckedItems({});
+      setCustomPackingItems([]);
+    }
+  }, [destination.id]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(checkStorageKey, JSON.stringify(checkedItems));
+    } catch {
+      // ignore
+    }
+  }, [checkedItems, checkStorageKey]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(customItemsStorageKey, JSON.stringify(customPackingItems));
+    } catch {
+      // ignore
+    }
+  }, [customPackingItems, customItemsStorageKey]);
+
+  const allPackingItems = [...data.packingEssentials, ...customPackingItems];
 
   const toggleCheck = (item: string) => {
     setCheckedItems((prev) => ({ ...prev, [item]: !prev[item] }));
+  };
+
+  const handleAddPackingItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newPackingItem.trim();
+    if (!trimmed || allPackingItems.includes(trimmed)) return;
+    setCustomPackingItems((prev) => [...prev, trimmed]);
+    setNewPackingItem('');
   };
 
   return (
     <div className="space-y-8 pb-16">
       {/* Header Banner */}
       <div className="bg-slate-900 text-white rounded-2xl p-6 sm:p-8 border border-slate-800 shadow-md">
-        <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider mb-2">
-          <BookOpen className="w-4 h-4" />
-          <span>Pre-Visit Intelligence & Culture Guide</span>
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+            <BookOpen className="w-4 h-4" />
+            <span>Pre-Visit Intelligence & Culture Guide</span>
+          </div>
+          {isLoadingIntel && (
+            <div className="flex items-center gap-1.5 text-xs text-emerald-300 bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-700/40">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Loading local briefing for {destination.name}...</span>
+            </div>
+          )}
         </div>
         <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight font-heading">
-          Know Before You Go: {destination.name}
+          Know Before You Go: {destination.name}, {destination.country}
         </h2>
         <p className="text-sm text-slate-300 max-w-2xl mt-2 leading-relaxed">
-          Master cultural customs, bypass lengthy ticket queues, dress respectfully for historic sanctuaries, and avoid common tourist pitfalls with verified local intelligence.
+          Master cultural customs, bypass lengthy ticket queues, dress respectfully for historic sanctuaries, and keep verified local emergency helplines handy.
         </p>
 
         <div className="mt-4 flex items-center gap-3">
           <button
+            type="button"
             onClick={() =>
               onPlayAudio(
                 `Cultural intelligence briefing for ${destination.name}. Etiquette: ${data.culturalEtiquette.slice(0, 2).join(' ')}. Dress Code: ${data.dressCodeRules.slice(0, 2).join(' ')}`
@@ -78,21 +220,21 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
               <span>Hourly Crowd & Queue Density Forecast</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Live predicted foot traffic index throughout the day for major heritage attractions.
+              Live predicted foot traffic index throughout the day for major heritage attractions in {destination.name}.
             </p>
           </div>
           <div className="hidden sm:flex items-center gap-3 text-xs">
             <div className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded bg-emerald-500"></span>
-              <span className="text-slate-600">Low (0-40%)</span>
+              <span className="text-slate-600">Low (0-44%)</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded bg-amber-500"></span>
-              <span className="text-slate-600">Moderate (40-70%)</span>
+              <span className="text-slate-600">Moderate (45-74%)</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded bg-red-500"></span>
-              <span className="text-slate-600">Peak Surge (70-100%)</span>
+              <span className="text-slate-600">Peak Surge (75%+)</span>
             </div>
           </div>
         </div>
@@ -112,7 +254,6 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
                     style={{ height: `${slot.crowdLevel}%` }}
                     className={`w-full rounded-md transition-all ${barColor} group-hover:opacity-90`}
                   />
-                  {/* Tooltip on hover */}
                   <div className="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] px-2 py-1 rounded shadow-md opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
                     {slot.crowdLevel}% crowd • ~{slot.queueWait}m queue
                   </div>
@@ -126,7 +267,6 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
 
       {/* Grid of Intel Blocks */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Cultural Etiquette */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
           <h3 className="text-base font-bold text-slate-900 font-heading flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-emerald-600" />
@@ -144,7 +284,6 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
           </ul>
         </div>
 
-        {/* Dress Code & Sacred Rules */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
           <h3 className="text-base font-bold text-slate-900 font-heading flex items-center gap-2">
             <Shirt className="w-4 h-4 text-teal-600" />
@@ -162,7 +301,6 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
           </ul>
         </div>
 
-        {/* Ticket Hacks & Queue Bypasses */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
           <h3 className="text-base font-bold text-slate-900 font-heading flex items-center gap-2 text-emerald-800">
             <Ticket className="w-4 h-4 text-emerald-600" />
@@ -178,7 +316,6 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
           </ul>
         </div>
 
-        {/* Scams & Tourist Safety */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
           <h3 className="text-base font-bold text-amber-800 font-heading flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600" />
@@ -197,7 +334,6 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
 
       {/* Packing Checklist & Emergency Contacts Bento */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Packing list with interactive check state */}
         <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
           <h3 className="text-base font-bold text-slate-900 font-heading flex items-center justify-between">
             <span className="flex items-center gap-2">
@@ -205,12 +341,12 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
               <span>Smart Packing Checklist</span>
             </span>
             <span className="text-xs text-slate-500 font-normal">
-              {Object.values(checkedItems).filter(Boolean).length} / {data.packingEssentials.length} packed
+              {allPackingItems.filter((item) => checkedItems[item]).length} / {allPackingItems.length} packed
             </span>
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {data.packingEssentials.map((item) => {
+            {allPackingItems.map((item) => {
               const isDone = !!checkedItems[item];
               return (
                 <div
@@ -232,6 +368,23 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
               );
             })}
           </div>
+
+          <form onSubmit={handleAddPackingItem} className="flex items-center gap-2 pt-2 border-t border-slate-100">
+            <input
+              type="text"
+              value={newPackingItem}
+              onChange={(e) => setNewPackingItem(e.target.value)}
+              placeholder={`Add custom item for ${destination.name}...`}
+              className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
+            />
+            <button
+              type="submit"
+              className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          </form>
         </div>
 
         {/* Emergency Helplines */}
@@ -242,14 +395,14 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
               <span>Verified Emergency Contacts</span>
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Store these local helplines on your phone before departing.
+              Store these local helplines for {destination.country} before departing.
             </p>
 
             <div className="mt-4 space-y-2.5">
               {data.emergencyNumbers.map((em, idx) => (
-                <div key={idx} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                <div key={idx} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700">{em.label}</span>
-                  <span className="text-xs font-mono font-bold text-red-700 bg-red-50 px-2 py-0.5 rounded border border-red-100">
+                  <span className="text-xs font-mono font-bold text-red-700 bg-red-50 px-2 py-0.5 rounded border border-red-100 shrink-0">
                     {em.number}
                   </span>
                 </div>
@@ -258,7 +411,7 @@ export const KnowBeforeYouGoView: React.FC<KnowBeforeYouGoViewProps> = ({
           </div>
 
           <div className="pt-4 border-t border-slate-100 text-[11px] text-slate-500">
-            All helplines operate 24/7 with English and local language support.
+            Save offline screenshots before visiting areas with low mobile signal.
           </div>
         </div>
       </div>

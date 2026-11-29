@@ -3,13 +3,8 @@ import {
   Bot,
   X,
   Send,
-  Sparkles,
   Volume2,
   RefreshCw,
-  User,
-  ArrowRight,
-  HelpCircle,
-  Compass,
   Languages,
   Leaf
 } from 'lucide-react';
@@ -33,6 +28,23 @@ interface TravelAssistantDrawerProps {
   onNavigateToTab?: (tab: string) => void;
 }
 
+function buildWelcomeMessage(destination: Destination, liveContext: LiveEnvironmentalContext): Message {
+  const greeting = destination.localLanguage?.commonGreeting || 'Hello';
+  const topSpot = destination.attractions?.[0]?.name || destination.name;
+  return {
+    id: `welcome-${destination.id}`,
+    sender: 'assistant',
+    text: `${greeting}! I'm your Yatra AI travel concierge for ${destination.name}, ${destination.country}. I monitor weather (${liveContext?.weather?.temp ?? 24}°C), traffic (${liveContext?.traffic?.level || 'Moderate'}), and local customs in real time. Ask me anything!`,
+    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    suggestedActions: [
+      `Best local food near ${topSpot}?`,
+      `Dress code & etiquette in ${destination.name}?`,
+      `How to get around ${destination.name} safely?`,
+      `Best sunset photography spots in ${destination.name}?`,
+    ],
+  };
+}
+
 export const TravelAssistantDrawer: React.FC<TravelAssistantDrawerProps> = ({
   isOpen,
   onClose,
@@ -42,23 +54,16 @@ export const TravelAssistantDrawer: React.FC<TravelAssistantDrawerProps> = ({
   onPlayAudio,
   onNavigateToTab,
 }) => {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: 'welcome',
-      sender: 'assistant',
-      text: `Namaste & Greetings! I'm your Yatra AI personal travel concierge for ${destination.name}. I monitor current weather (${liveContext?.weather?.temp ?? 26}°C), traffic conditions, and local customs in real-time. How can I help make your journey seamless today?`,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      suggestedActions: [
-        'Best authentic street food nearby?',
-        'Temple dress code guidelines?',
-        'Fair auto-rickshaw taxi fares?',
-        'Secret sunset photography spots?',
-      ],
-    },
+  const [messages, setMessages] = useState<Message[]>(() => [
+    buildWelcomeMessage(destination, liveContext),
   ]);
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMessages([buildWelcomeMessage(destination, liveContext)]);
+  }, [destination.id]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -106,15 +111,19 @@ export const TravelAssistantDrawer: React.FC<TravelAssistantDrawerProps> = ({
         sender: 'assistant',
         text: data.reply || "I'm right here with you! Could you rephrase your question?",
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        suggestedActions: data.suggestedActions || ['Check queue times', 'Find quiet spots', 'Local pro tips'],
+        suggestedActions: data.suggestedActions || [
+          `Queue status in ${destination.name}`,
+          'Find quiet indoor spots',
+          'Local pro tips',
+        ],
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
-    } catch (err) {
+    } catch {
       const fallbackMsg: Message = {
         id: `err-${Date.now()}`,
         sender: 'assistant',
-        text: `In ${destination.name}, remember to dress respectfully with covered shoulders and comfortable slip-on footwear. For food, explore renowned traditional establishments serving fresh local regional specialties!`,
+        text: `In ${destination.name}, start early around ${destination.attractions?.[0]?.name || 'historic landmarks'} to avoid crowds, carry water, and use local public transit or licensed taxis.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, fallbackMsg]);
@@ -138,11 +147,12 @@ export const TravelAssistantDrawer: React.FC<TravelAssistantDrawerProps> = ({
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
               </div>
               <div className="text-[11px] text-slate-400">
-                Live Context: {destination.name} • {liveContext?.weather?.temp ?? 26}°C
+                Live Context: {destination.name} • {liveContext?.weather?.temp ?? 24}°C
               </div>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           >
@@ -155,6 +165,7 @@ export const TravelAssistantDrawer: React.FC<TravelAssistantDrawerProps> = ({
           <div className="bg-slate-800/80 px-4 py-2 flex items-center gap-2 border-b border-slate-700/60 overflow-x-auto text-[11px] text-slate-300 no-scrollbar">
             <span className="text-slate-400 font-medium">Quick Tools:</span>
             <button
+              type="button"
               onClick={() => {
                 onNavigateToTab('language');
                 onClose();
@@ -165,6 +176,7 @@ export const TravelAssistantDrawer: React.FC<TravelAssistantDrawerProps> = ({
               <span>Translate Phrases</span>
             </button>
             <button
+              type="button"
               onClick={() => {
                 onNavigateToTab('responsible');
                 onClose();
@@ -197,6 +209,7 @@ export const TravelAssistantDrawer: React.FC<TravelAssistantDrawerProps> = ({
                   <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
                     <span>{msg.timestamp}</span>
                     <button
+                      type="button"
                       onClick={() => onPlayAudio(msg.text)}
                       className="text-emerald-700 hover:text-emerald-800 flex items-center gap-1 font-semibold cursor-pointer"
                     >
@@ -207,12 +220,12 @@ export const TravelAssistantDrawer: React.FC<TravelAssistantDrawerProps> = ({
                 )}
               </div>
 
-              {/* Action chips from assistant */}
               {msg.suggestedActions && msg.suggestedActions.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5 max-w-[90%]">
                   {msg.suggestedActions.map((action, i) => (
                     <button
                       key={i}
+                      type="button"
                       onClick={() => sendMessage(action)}
                       className="text-[11px] bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 px-2.5 py-1 rounded-full shadow-2xs transition-colors cursor-pointer text-left"
                     >
@@ -243,7 +256,7 @@ export const TravelAssistantDrawer: React.FC<TravelAssistantDrawerProps> = ({
           >
             <input
               type="text"
-              placeholder={`Ask about ${destination.name}, taxis, dress codes...`}
+              placeholder={`Ask about ${destination.name}, transit, dress codes...`}
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               className="flex-1 bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 text-slate-800 placeholder-slate-400"

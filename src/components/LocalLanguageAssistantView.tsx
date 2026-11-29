@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Languages,
   Volume2,
@@ -9,18 +9,15 @@ import {
   Maximize2,
   Minimize2,
   RotateCcw,
-  Compass,
-  Tag,
-  HelpCircle,
-  Utensils,
-  Smile,
   ChevronRight,
   Send,
   Loader2,
   BookOpen,
   MapPin,
   HeartHandshake,
-  Radio
+  Radio,
+  Mic,
+  MicOff
 } from 'lucide-react';
 import { Destination, QuickPhrase, TranslationResult } from '../types';
 import { PRESET_QUICK_PHRASES, CURATED_TRANSLATIONS } from '../data/travelAids';
@@ -32,6 +29,22 @@ interface LocalLanguageAssistantViewProps {
   onStopAudio: () => void;
 }
 
+function buildDefaultTranslation(destination: Destination): TranslationResult {
+  const langCode = destination.localLanguage?.code || 'en-US';
+  const curated = CURATED_TRANSLATIONS[langCode]?.['court-1'];
+  return {
+    id: `init-${destination.id}`,
+    englishPhrase: 'Hello, how are you today?',
+    localText: curated?.localText || destination.localLanguage?.commonGreeting || 'Hello',
+    phonetic: curated?.phonetic || destination.localLanguage?.commonGreeting || 'Hello',
+    meaning: 'Standard polite greeting to start a respectful conversation.',
+    etiquetteTip: curated?.etiquetteTip || 'Greet with a smile and respectful nod.',
+    targetLanguage: destination.localLanguage?.name || 'Local Language',
+    languageCode: langCode,
+    timestamp: new Date().toISOString(),
+  };
+}
+
 export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProps> = ({
   destination,
   onPlayAudio,
@@ -40,41 +53,26 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
 }) => {
   const [inputText, setInputText] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [activeTranslation, setActiveTranslation] = useState<TranslationResult | null>(() => {
-    // Initial default translation greeting for this destination
-    const langCode = destination.localLanguage?.code || 'hi-IN';
-    const curated = CURATED_TRANSLATIONS[langCode]?.[ 'court-1'];
-    return {
-      id: 'init-trans',
-      englishPhrase: 'Hello, how are you today?',
-      localText: curated?.localText || destination.localLanguage?.commonGreeting || 'Hello',
-      phonetic: curated?.phonetic || destination.localLanguage?.commonGreeting || 'Hello',
-      meaning: 'Standard polite greeting to start a respectful conversation.',
-      etiquetteTip: curated?.etiquetteTip || 'Greet with a smile and respectful nod.',
-      targetLanguage: destination.localLanguage?.name || 'Local Language',
-      languageCode: destination.localLanguage?.code || 'en-US',
-      timestamp: new Date().toISOString(),
-    };
-  });
-
-  const [translationHistory, setTranslationHistory] = useState<TranslationResult[]>([
-    {
-      id: 'init-trans',
-      englishPhrase: 'Hello, how are you today?',
-      localText: destination.localLanguage?.commonGreeting || 'Hello',
-      phonetic: destination.localLanguage?.commonGreeting || 'Hello',
-      meaning: 'Standard polite greeting.',
-      etiquetteTip: 'Greet with a smile and respectful gesture.',
-      targetLanguage: destination.localLanguage?.name || 'Local Language',
-      languageCode: destination.localLanguage?.code || 'en-US',
-      timestamp: new Date().toISOString(),
-    },
+  const [activeTranslation, setActiveTranslation] = useState<TranslationResult | null>(() =>
+    buildDefaultTranslation(destination)
+  );
+  const [translationHistory, setTranslationHistory] = useState<TranslationResult[]>(() => [
+    buildDefaultTranslation(destination),
   ]);
 
   const [isLoading, setIsLoading] = useState(false);
   const [tone, setTone] = useState<'polite' | 'casual' | 'urgent'>('polite');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isLargeDisplayOpen, setIsLargeDisplayOpen] = useState(false);
+  const [isListeningVoice, setIsListeningVoice] = useState(false);
+
+  // Sync active greeting and history whenever destination switches
+  useEffect(() => {
+    const initial = buildDefaultTranslation(destination);
+    setActiveTranslation(initial);
+    setTranslationHistory([initial]);
+    setInputText('');
+  }, [destination.id]);
 
   const categories = [
     'All',
@@ -85,11 +83,11 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
     'Courtesies',
   ];
 
-  const filteredQuickPhrases = selectedCategory === 'All'
-    ? PRESET_QUICK_PHRASES
-    : PRESET_QUICK_PHRASES.filter((p) => p.category === selectedCategory);
+  const filteredQuickPhrases =
+    selectedCategory === 'All'
+      ? PRESET_QUICK_PHRASES
+      : PRESET_QUICK_PHRASES.filter((p) => p.category === selectedCategory);
 
-  // Translate custom phrase via Gemini
   const handleTranslate = async (textToTranslate?: string) => {
     const text = (textToTranslate || inputText).trim();
     if (!text) return;
@@ -105,17 +103,24 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
           country: destination.country,
           targetLanguage: destination.localLanguage?.name,
           targetLanguageCode: destination.localLanguage?.code,
-          tone: tone === 'polite' ? 'polite, courteous and respectful' : tone === 'casual' ? 'friendly and colloquial' : 'urgent and clear emergency',
+          tone:
+            tone === 'polite'
+              ? 'polite, courteous and respectful'
+              : tone === 'casual'
+              ? 'friendly and colloquial'
+              : 'urgent and clear emergency',
         }),
       });
 
       const data = await response.json();
       if (data.success && data.translation) {
         setActiveTranslation(data.translation);
-        setTranslationHistory((prev) => [
-          data.translation,
-          ...prev.filter((item) => item.englishPhrase.toLowerCase() !== text.toLowerCase()),
-        ].slice(0, 10));
+        setTranslationHistory((prev) =>
+          [
+            data.translation,
+            ...prev.filter((item) => item.englishPhrase.toLowerCase() !== text.toLowerCase()),
+          ].slice(0, 10)
+        );
         if (!textToTranslate) {
           setInputText('');
         }
@@ -127,34 +132,59 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
     }
   };
 
-  // Select a preset quick phrase
   const handleSelectQuickPhrase = (phrase: QuickPhrase) => {
-    const langCode = destination.localLanguage?.code || 'hi-IN';
+    const langCode = destination.localLanguage?.code || 'en-US';
     const curated = CURATED_TRANSLATIONS[langCode]?.[phrase.id];
 
     if (curated) {
       const result: TranslationResult = {
-        id: `preset-${phrase.id}`,
+        id: `preset-${destination.id}-${phrase.id}`,
         englishPhrase: phrase.english,
         localText: curated.localText,
         phonetic: curated.phonetic,
         meaning: curated.meaning,
         etiquetteTip: curated.etiquetteTip,
         targetLanguage: destination.localLanguage?.name || 'Local Language',
-        languageCode: destination.localLanguage?.code || 'en-US',
+        languageCode: langCode,
         timestamp: new Date().toISOString(),
         category: phrase.category,
       };
       setActiveTranslation(result);
-      setTranslationHistory((prev) => [
-        result,
-        ...prev.filter((item) => item.id !== result.id),
-      ].slice(0, 10));
+      setTranslationHistory((prev) =>
+        [result, ...prev.filter((item) => item.id !== result.id)].slice(0, 10)
+      );
     } else {
-      // If not pre-baked for this locale, use Gemini to translate on the fly!
       handleTranslate(phrase.english);
     }
   };
+
+  const handleVoiceDictation = () => {
+    const SpeechRecognitionClass =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognitionClass) return;
+
+    const recognition = new SpeechRecognitionClass();
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    setIsListeningVoice(true);
+    recognition.onresult = (event: any) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setInputText(transcript);
+        handleTranslate(transcript);
+      }
+      setIsListeningVoice(false);
+    };
+    recognition.onerror = () => setIsListeningVoice(false);
+    recognition.onend = () => setIsListeningVoice(false);
+    recognition.start();
+  };
+
+  const hasSpeechRecognition =
+    typeof window !== 'undefined' &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
   const copyToClipboard = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -192,11 +222,10 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
               {destination.name} Local Language Assistant
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-              Translate everyday English phrases into <strong className="text-white">{destination.localLanguage?.name || 'the local tongue'}</strong> with native script, phonetic pronunciation, and cultural etiquette tips powered by Gemini.
+              Translate everyday English phrases into <strong className="text-white">{destination.localLanguage?.name || 'the local tongue'}</strong> with native script, phonetic pronunciation, and spoken audio.
             </p>
           </div>
 
-          {/* Current Local Language Profile Badge */}
           <div className="bg-white/10 backdrop-blur-md rounded-xl p-3.5 border border-white/15 min-w-[200px] shrink-0">
             <div className="text-[11px] text-emerald-300 font-semibold uppercase tracking-wider flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5" />
@@ -215,9 +244,7 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
 
       {/* Main Translation Interface */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Translation Input & Live Display */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Custom Translation Input Card */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <label htmlFor="custom-phrase-input" className="text-xs font-bold text-slate-700 uppercase tracking-wide flex items-center gap-1.5">
@@ -225,35 +252,23 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                 <span>Translate Custom Phrase</span>
               </label>
 
-              {/* Tone Switcher */}
               <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
-                <button
-                  type="button"
-                  onClick={() => setTone('polite')}
-                  className={`px-2 py-1 rounded-md font-medium text-[11px] transition-colors ${
-                    tone === 'polite' ? 'bg-white text-slate-900 shadow-xs font-semibold' : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  Polite
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTone('casual')}
-                  className={`px-2 py-1 rounded-md font-medium text-[11px] transition-colors ${
-                    tone === 'casual' ? 'bg-white text-slate-900 shadow-xs font-semibold' : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  Casual
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTone('urgent')}
-                  className={`px-2 py-1 rounded-md font-medium text-[11px] transition-colors ${
-                    tone === 'urgent' ? 'bg-red-500 text-white shadow-xs font-semibold' : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  Urgent
-                </button>
+                {(['polite', 'casual', 'urgent'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTone(t)}
+                    className={`px-2 py-1 rounded-md font-medium text-[11px] capitalize transition-colors cursor-pointer ${
+                      tone === t
+                        ? t === 'urgent'
+                          ? 'bg-red-500 text-white shadow-xs font-semibold'
+                          : 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -276,9 +291,25 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span>Direct Gemini Translation with Phonetics</span>
+                <div className="flex items-center gap-2">
+                  {hasSpeechRecognition && (
+                    <button
+                      type="button"
+                      onClick={handleVoiceDictation}
+                      disabled={isListeningVoice}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border cursor-pointer ${
+                        isListeningVoice
+                          ? 'bg-rose-50 text-rose-700 border-rose-300 animate-pulse'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {isListeningVoice ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5 text-emerald-600" />}
+                      <span>{isListeningVoice ? 'Listening...' : 'Speak English'}</span>
+                    </button>
+                  )}
+                  <span className="text-[11px] text-slate-500 hidden sm:inline">
+                    Real-time translation & phonetics
+                  </span>
                 </div>
 
                 <button
@@ -303,10 +334,9 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
             </form>
           </div>
 
-          {/* Active Translation Card (Rich Output) */}
+          {/* Active Translation Card */}
           {activeTranslation && (
             <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-md">
-              {/* Card Header */}
               <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
@@ -324,7 +354,7 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                   <button
                     type="button"
                     onClick={() => setIsLargeDisplayOpen(true)}
-                    className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white transition-colors"
+                    className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
                     title="Fullscreen Show-to-Local Mode"
                   >
                     <Maximize2 className="w-4 h-4" />
@@ -332,7 +362,7 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                   <button
                     type="button"
                     onClick={() => copyToClipboard(activeTranslation.localText, 'active-card')}
-                    className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white transition-colors flex items-center gap-1 text-xs"
+                    className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white transition-colors flex items-center gap-1 text-xs cursor-pointer"
                     title="Copy native script"
                   >
                     {copiedId === 'active-card' ? (
@@ -344,9 +374,7 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                 </div>
               </div>
 
-              {/* Card Body */}
               <div className="p-6 space-y-5">
-                {/* English Prompt */}
                 <div>
                   <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">English Original</div>
                   <div className="text-base font-semibold text-slate-800 mt-0.5">
@@ -354,7 +382,6 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                   </div>
                 </div>
 
-                {/* Native Script Display */}
                 <div className="bg-emerald-50/70 border border-emerald-100 rounded-xl p-4.5">
                   <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-800 uppercase tracking-wide mb-1">
                     <span>Local Script ({activeTranslation.targetLanguage})</span>
@@ -365,7 +392,6 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                   </div>
                 </div>
 
-                {/* Phonetic Pronunciation Guide */}
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-4.5">
                   <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1">
                     <span className="flex items-center gap-1">
@@ -379,7 +405,6 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                   </div>
                 </div>
 
-                {/* Meaning & Social Nuance */}
                 <div>
                   <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">English Meaning & Tone</div>
                   <p className="text-xs sm:text-sm text-slate-700 mt-1 leading-relaxed">
@@ -387,7 +412,6 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                   </p>
                 </div>
 
-                {/* Cultural Etiquette & Gesture Tip */}
                 {activeTranslation.etiquetteTip && (
                   <div className="flex items-start gap-2.5 bg-amber-50/80 border border-amber-200/80 rounded-xl p-3.5 text-xs text-amber-900">
                     <HeartHandshake className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -398,7 +422,6 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                   </div>
                 )}
 
-                {/* Action Controls */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
                   <button
                     type="button"
@@ -465,7 +488,7 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
           )}
         </div>
 
-        {/* Right Column: Pre-set Quick Phrases by Category */}
+        {/* Right Column: Pre-set Quick Phrases */}
         <div className="lg:col-span-5 space-y-4">
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
             <div>
@@ -475,15 +498,14 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
                   <span>Pre-Set Tourist Quick Phrases</span>
                 </h3>
                 <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                  Instant Offline
+                  Instant Tap
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Common traveler essentials for transit, bargaining, emergencies, dining, and polite courtesies.
+                Common traveler essentials for transit, shopping, emergencies, dining, and polite courtesies.
               </p>
             </div>
 
-            {/* Category Filter Pills */}
             <div className="flex flex-wrap gap-1.5">
               {categories.map((cat) => (
                 <button
@@ -501,10 +523,9 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
               ))}
             </div>
 
-            {/* Phrase List */}
             <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1 no-scrollbar">
               {filteredQuickPhrases.map((phrase) => {
-                const langCode = destination.localLanguage?.code || 'hi-IN';
+                const langCode = destination.localLanguage?.code || 'en-US';
                 const curated = CURATED_TRANSLATIONS[langCode]?.[phrase.id];
                 const isCurrentActive = activeTranslation?.englishPhrase === phrase.english;
 
@@ -549,7 +570,7 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
         </div>
       </div>
 
-      {/* Large Show-to-Local Modal / Overlay */}
+      {/* Large Show-to-Local Modal */}
       {isLargeDisplayOpen && activeTranslation && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-8 text-center space-y-6 shadow-2xl relative animate-in fade-in zoom-in duration-200">
@@ -565,24 +586,20 @@ export const LocalLanguageAssistantView: React.FC<LocalLanguageAssistantViewProp
               <span>Show your phone screen to local resident</span>
             </div>
 
-            {/* Massive Native Script */}
             <div className="py-6 px-4 bg-emerald-50/80 rounded-2xl border border-emerald-200">
               <div className="text-4xl sm:text-5xl font-extrabold text-emerald-950 font-heading tracking-wide leading-relaxed">
                 {activeTranslation.localText}
               </div>
             </div>
 
-            {/* Phonetic Pronunciation */}
             <div className="text-xl sm:text-2xl font-bold font-mono text-slate-800">
               "{activeTranslation.phonetic}"
             </div>
 
-            {/* Meaning */}
             <div className="text-sm text-slate-500">
               Meaning: <strong className="text-slate-900">{activeTranslation.meaning}</strong>
             </div>
 
-            {/* Audio Button */}
             <div className="flex items-center justify-center gap-3">
               <button
                 type="button"

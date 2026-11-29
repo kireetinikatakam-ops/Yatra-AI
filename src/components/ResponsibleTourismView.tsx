@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
   Store,
@@ -11,46 +11,106 @@ import {
   MapPin,
   Sparkles,
   Droplets,
-  ExternalLink,
-  ChevronRight,
-  Info
+  Loader2
 } from 'lucide-react';
-import { Destination } from '../types';
+import { Destination, Itinerary } from '../types';
 import { RESPONSIBLE_TOURISM_PILLARS, DESTINATION_RESPONSIBLE_TIPS } from '../data/travelAids';
 
 interface ResponsibleTourismViewProps {
   destination: Destination;
+  activeItinerary?: Itinerary | null;
   onNavigateToAttraction?: (attractionId: string) => void;
 }
 
 export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
   destination,
+  activeItinerary,
 }) => {
   const [activePillarId, setActivePillarId] = useState<string>('local-economy');
-  const [pledges, setPledges] = useState<Record<string, boolean>>({
-    'pledge-local': true,
-    'pledge-transit': true,
-    'pledge-customs': true,
-    'pledge-plastic': false,
-    'pledge-wildlife': true,
+  const [dynamicTipsCache, setDynamicTipsCache] = useState<Record<string, any>>({});
+  const [isLoadingTips, setIsLoadingTips] = useState(false);
+
+  const pledgeStorageKey = 'yatra-responsible-pledges';
+  const [pledges, setPledges] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem(pledgeStorageKey);
+      return saved
+        ? JSON.parse(saved)
+        : {
+            'pledge-local': true,
+            'pledge-transit': true,
+            'pledge-customs': true,
+            'pledge-plastic': false,
+            'pledge-wildlife': true,
+          };
+    } catch {
+      return {
+        'pledge-local': true,
+        'pledge-transit': true,
+        'pledge-customs': true,
+        'pledge-plastic': false,
+        'pledge-wildlife': true,
+      };
+    }
   });
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(pledgeStorageKey, JSON.stringify(pledges));
+    } catch {
+      // ignore
+    }
+  }, [pledges]);
+
   const destKey = destination.id.toLowerCase();
-  const destinationTips = DESTINATION_RESPONSIBLE_TIPS[destKey] || {
+  const staticTips = DESTINATION_RESPONSIBLE_TIPS[destKey];
+
+  useEffect(() => {
+    if (staticTips || dynamicTipsCache[destination.id]) return;
+
+    let cancelled = false;
+    setIsLoadingTips(true);
+
+    fetch('/api/responsible-tips', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ destination }),
+    })
+      .then((res) => res.json())
+      .then((resData) => {
+        if (!cancelled && resData.success && resData.tips) {
+          setDynamicTipsCache((prev) => ({ ...prev, [destination.id]: resData.tips }));
+        }
+      })
+      .catch((err) => {
+        console.warn('Dynamic responsible tips skipped:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingTips(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [destination, staticTips, dynamicTipsCache]);
+
+  const destinationTips = staticTips || dynamicTipsCache[destination.id] || {
     headline: `Sustainable & Conscious Travel in ${destination.name}`,
     artisanSpotlight: {
       name: `Local Heritage Crafts & Guilds of ${destination.name}`,
       type: 'Independent Regional Makers',
-      address: 'Central Historic District',
-      highlight: 'Centuries of cultural heritage preserved through family-owned workshops and authentic regional gastronomy.',
+      address: `${destination.name} Historic Center`,
+      highlight: `Centuries of cultural heritage preserved through family-owned workshops and authentic regional food makers in ${destination.name}.`,
     },
-    waterTip: 'Carry a reusable water flask and inquire at verified cafes for filtered potable water refills.',
-    transitTip: 'Utilize electric public transit, commuter trains, and walkable historic avenues.',
-    customTip: 'Observe traditional dress codes and respect religious and residential quiet zones.',
-    avoidPitfall: 'Avoid mass-produced plastic souvenirs and unvetted wildlife interactions.',
+    waterTip: `Carry a reusable water flask and use verified refill points or filtered potable water stations across ${destination.name}.`,
+    transitTip: `Prioritize walking paths, electric public transit, and rail links throughout ${destination.name}.`,
+    customTip: `Respect sacred dress codes, quiet neighborhoods, and local customs across ${destination.country}.`,
+    avoidPitfall: `Avoid mass-produced plastic souvenirs and unvetted tour touts in ${destination.name}.`,
   };
 
-  const activePillar = RESPONSIBLE_TOURISM_PILLARS.find((p) => p.id === activePillarId) || RESPONSIBLE_TOURISM_PILLARS[0];
+  const activePillar =
+    RESPONSIBLE_TOURISM_PILLARS.find((p) => p.id === activePillarId) ||
+    RESPONSIBLE_TOURISM_PILLARS[0];
 
   const pledgeItems = [
     {
@@ -90,6 +150,10 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
     }));
   };
 
+  const totalWalkingKm = activeItinerary
+    ? activeItinerary.days.reduce((sum, d) => sum + (d.walkingDistanceKm || 0), 0).toFixed(1)
+    : '6.5';
+
   return (
     <div className="space-y-8 pb-16">
       {/* Header Banner */}
@@ -97,9 +161,17 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
         <div className="absolute -right-12 -top-12 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
         <div className="relative z-10 max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/30 uppercase tracking-wider mb-3">
-            <Leaf className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Yatra AI Responsible Tourism Initiative</span>
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/30 uppercase tracking-wider">
+              <Leaf className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Yatra AI Responsible Tourism Initiative</span>
+            </div>
+            {isLoadingTips && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-xs text-emerald-200">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>Personalizing for {destination.name}...</span>
+              </div>
+            )}
           </div>
 
           <h1 className="text-2xl sm:text-4xl font-bold font-heading tracking-tight">
@@ -107,26 +179,26 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
           </h1>
 
           <p className="text-sm sm:text-base text-emerald-100/90 mt-2 leading-relaxed">
-            True travel leaves destinations richer, ecosystems intact, and local communities empowered. Explore how your everyday choices in <strong className="text-white">{destination.name}</strong> can create lasting positive impact.
+            True travel leaves destinations richer, ecosystems intact, and local communities empowered. Explore how your choices in <strong className="text-white">{destination.name}</strong> create positive local impact.
           </p>
 
-          {/* Quick Metrics */}
+          {/* Dynamic Metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-6 border-t border-emerald-800/60">
             <div>
               <div className="text-xs text-emerald-300/80 font-medium">Local Economic Yield</div>
               <div className="text-xl font-bold text-white mt-0.5">92% Direct</div>
             </div>
             <div>
-              <div className="text-xs text-emerald-300/80 font-medium">CO₂ Reduction</div>
-              <div className="text-xl font-bold text-emerald-400 mt-0.5">-78% Avg</div>
+              <div className="text-xs text-emerald-300/80 font-medium">Walkable Plan Distance</div>
+              <div className="text-xl font-bold text-emerald-400 mt-0.5">{totalWalkingKm} km</div>
             </div>
             <div>
               <div className="text-xs text-emerald-300/80 font-medium">Single-Use Plastic</div>
               <div className="text-xl font-bold text-teal-300 mt-0.5">Zero Target</div>
             </div>
             <div>
-              <div className="text-xs text-emerald-300/80 font-medium">Heritage Preservation</div>
-              <div className="text-xl font-bold text-white mt-0.5">Leave No Trace</div>
+              <div className="text-xs text-emerald-300/80 font-medium">Pledge Status</div>
+              <div className="text-xl font-bold text-white mt-0.5">{completedPledgesCount}/5 Active</div>
             </div>
           </div>
         </div>
@@ -150,9 +222,7 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
           </span>
         </div>
 
-        {/* 4 Focus Areas Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Artisan & Economy Spotlight */}
           <div className="p-4.5 rounded-xl border border-emerald-100 bg-emerald-50/40 space-y-2">
             <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
               <Store className="w-4 h-4 text-emerald-600" />
@@ -166,7 +236,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
             </p>
           </div>
 
-          {/* Clean Water & Waste */}
           <div className="p-4.5 rounded-xl border border-sky-100 bg-sky-50/40 space-y-2">
             <div className="flex items-center gap-2 text-sky-950 font-bold text-sm">
               <Droplets className="w-4 h-4 text-sky-600" />
@@ -177,7 +246,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
             </p>
           </div>
 
-          {/* Green Mobility */}
           <div className="p-4.5 rounded-xl border border-amber-100 bg-amber-50/40 space-y-2">
             <div className="flex items-center gap-2 text-amber-950 font-bold text-sm">
               <Train className="w-4 h-4 text-amber-600" />
@@ -188,7 +256,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
             </p>
           </div>
 
-          {/* Sacred Customs & Modesty */}
           <div className="p-4.5 rounded-xl border border-purple-100 bg-purple-50/40 space-y-2">
             <div className="flex items-center gap-2 text-purple-950 font-bold text-sm">
               <ShieldCheck className="w-4 h-4 text-purple-600" />
@@ -200,7 +267,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
           </div>
         </div>
 
-        {/* Critical Pitfall Alert */}
         <div className="flex items-start gap-3 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 text-xs">
           <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
           <div>
@@ -210,7 +276,7 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
         </div>
       </div>
 
-      {/* The 4 Core Responsible Tourism Pillars (Interactive Guide) */}
+      {/* The 4 Core Responsible Tourism Pillars */}
       <div className="space-y-4">
         <div>
           <h2 className="text-lg font-bold text-slate-900 font-heading">
@@ -221,7 +287,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
           </p>
         </div>
 
-        {/* Pillar Navigation Tabs */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           {RESPONSIBLE_TOURISM_PILLARS.map((pillar) => {
             const isSelected = pillar.id === activePillarId;
@@ -253,7 +318,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
           })}
         </div>
 
-        {/* Selected Pillar Detailed View Card */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-6">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 uppercase tracking-wider">
@@ -268,7 +332,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
             </p>
           </div>
 
-          {/* Key Practices List */}
           <div className="space-y-2">
             <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
               Key Actionable Practices:
@@ -283,7 +346,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
             </div>
           </div>
 
-          {/* Dos and Don'ts Comparison Table */}
           <div className="space-y-2">
             <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
               Ethical Comparison: Do's vs Don'ts
@@ -310,7 +372,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
             </div>
           </div>
 
-          {/* Real Impact Metric Footnote */}
           <div className="p-4 rounded-xl bg-emerald-900 text-emerald-100 text-xs flex items-center gap-3">
             <Award className="w-5 h-5 text-emerald-300 shrink-0" />
             <div>
@@ -321,7 +382,7 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
         </div>
       </div>
 
-      {/* Interactive Responsible Traveler Pledge */}
+      {/* Interactive Responsible Traveler Pledge (Persisted in localStorage) */}
       <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-2xl p-6 sm:p-8 border border-slate-700 shadow-lg space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -333,11 +394,10 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
               Your Responsible Traveler Pledge
             </h3>
             <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl">
-              Take the digital pledge before embarking on your itinerary. Commit to ethical tourism practices that protect local cultures and ecosystems.
+              Your pledge selections are saved automatically across sessions. Commit to ethical tourism practices in {destination.name}.
             </p>
           </div>
 
-          {/* Badge Display */}
           <div className={`p-4 rounded-xl border text-center transition-all ${
             isConsciousTravelerCertified
               ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
@@ -353,7 +413,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
           </div>
         </div>
 
-        {/* Progress Bar */}
         <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
           <div
             className="bg-gradient-to-r from-emerald-500 to-teal-400 h-full transition-all duration-300"
@@ -361,7 +420,6 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
           ></div>
         </div>
 
-        {/* Pledge Checklist */}
         <div className="space-y-3">
           {pledgeItems.map((item) => {
             const isChecked = !!pledges[item.id];
@@ -378,7 +436,7 @@ export const ResponsibleTourismView: React.FC<ResponsibleTourismViewProps> = ({
                 <input
                   type="checkbox"
                   checked={isChecked}
-                  onChange={() => {}} // handled by parent div onClick
+                  onChange={() => {}}
                   className="w-4 h-4 rounded-md text-emerald-600 focus:ring-emerald-500 bg-slate-700 border-slate-600 mt-0.5 cursor-pointer"
                 />
                 <div className="space-y-0.5">
